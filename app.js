@@ -160,7 +160,7 @@ function updateTrendingWidget() {
     const srvFilter = document.getElementById("trendServer").value;
     const acCounts = {};
     const depCounts = {};
-    const arrCounts = {};
+    const atcCounts = {};
 
     flightsData.forEach(f => {
         if (srvFilter !== "ALL" && !(f.serverName || "").toLowerCase().includes(srvFilter)) return;
@@ -172,19 +172,23 @@ function updateTrendingWidget() {
         if (f.originAirport && f.originAirport !== "N/A" && f.originAirport !== "Loading" && f.originAirport.length > 2) {
             depCounts[f.originAirport] = (depCounts[f.originAirport] || 0) + 1;
         }
+    });
 
-        if (f.destinationAirport && f.destinationAirport !== "N/A" && f.destinationAirport !== "Loading" && f.destinationAirport.length > 2) {
-            arrCounts[f.destinationAirport] = (arrCounts[f.destinationAirport] || 0) + 1;
+    atcData.forEach(a => {
+        if (srvFilter !== "ALL" && !(a.serverName || "").toLowerCase().includes(srvFilter)) return;
+        const apt = a.airportName || (a.type === 6 ? "CENTER" : null);
+        if (apt) {
+            atcCounts[apt] = (atcCounts[apt] || 0) + 1;
         }
     });
 
     const topAc = Object.entries(acCounts).sort((a,b) => b[1] - a[1]).slice(0, 4);
     const topDep = Object.entries(depCounts).sort((a,b) => b[1] - a[1]).slice(0, 4);
-    const topArr = Object.entries(arrCounts).sort((a,b) => b[1] - a[1]).slice(0, 4);
+    const topAtc = Object.entries(atcCounts).sort((a,b) => b[1] - a[1]).slice(0, 4);
 
     document.getElementById("trend-aircraft").innerHTML = topAc.length > 0 ? topAc.map(item => `<li><span>${item[0]}</span><span class="val">${item[1]}</span></li>`).join("") : "<li><span style='color:gray;'>Not enough data</span></li>";
     document.getElementById("trend-dep").innerHTML = topDep.length > 0 ? topDep.map(item => `<li><span>🛫 ${item[0]}</span><span class="val" style="color:#00FF00;">${item[1]} Dep</span></li>`).join("") : "<li><span style='color:gray;'>Not enough data</span></li>";
-    document.getElementById("trend-arr").innerHTML = topArr.length > 0 ? topArr.map(item => `<li><span>🛬 ${item[0]}</span><span class="val" style="color:var(--neon-pink);">${item[1]} Arr</span></li>`).join("") : "<li><span style='color:gray;'>Not enough data</span></li>";
+    document.getElementById("trend-atc").innerHTML = topAtc.length > 0 ? topAtc.map(item => `<li><span>🎙️ ${item[0]}</span><span class="val" style="color:var(--neon-cyan);">${item[1]} Freq</span></li>`).join("") : "<li><span style='color:gray;'>No active ATC</span></li>";
 }
 
 function setSort(col) { if(sortCol === col) sortAsc = !sortAsc; else { sortCol = col; sortAsc = true; } renderActiveTab(); }
