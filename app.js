@@ -187,8 +187,8 @@ function updateTrendingWidget() {
     const topAtc = Object.entries(atcCounts).sort((a,b) => b[1] - a[1]).slice(0, 4);
 
     document.getElementById("trend-aircraft").innerHTML = topAc.length > 0 ? topAc.map(item => `<li><span>${item[0]}</span><span class="val">${item[1]}</span></li>`).join("") : "<li><span style='color:gray;'>Not enough data</span></li>";
-    document.getElementById("trend-dep").innerHTML = topDep.length > 0 ? topDep.map(item => `<li><span>🛫 ${item[0]}</span><span class="val" style="color:#00FF00;">${item[1]} Dep</span></li>`).join("") : "<li><span style='color:gray;'>Not enough data</span></li>";
-    document.getElementById("trend-atc").innerHTML = topAtc.length > 0 ? topAtc.map(item => `<li><span>🎙️ ${item[0]}</span><span class="val" style="color:var(--neon-cyan);">${item[1]} Freq</span></li>`).join("") : "<li><span style='color:gray;'>No active ATC</span></li>";
+    document.getElementById("trend-dep").innerHTML = topDep.length > 0 ? topDep.map(item => `<li><span>Dep: ${item[0]}</span><span class="val" style="color:#00FF00;">${item[1]} Flt</span></li>`).join("") : "<li><span style='color:gray;'>Not enough data</span></li>";
+    document.getElementById("trend-atc").innerHTML = topAtc.length > 0 ? topAtc.map(item => `<li><span>ATC: ${item[0]}</span><span class="val" style="color:var(--neon-cyan);">${item[1]} Freq</span></li>`).join("") : "<li><span style='color:gray;'>No active ATC</span></li>";
 }
 
 function setSort(col) { if(sortCol === col) sortAsc = !sortAsc; else { sortCol = col; sortAsc = true; } renderActiveTab(); }
@@ -304,11 +304,13 @@ function renderLeaderboard(searchTerm) {
     flightsData.forEach(flight => {
         const vo = flight.virtualOrganization;
         if (vo && vo.trim() !== "" && vo.toLowerCase() !== "unknown") {
-            if (!voMap[vo]) voMap[vo] = { count: 0, pilots: new Set() };
-            voMap[vo].count++; voMap[vo].pilots.add(flight.callsign);
+            if (!voMap[vo]) voMap[vo] = { count: 0, pilots: new Set(), flightsList: [] };
+            voMap[vo].count++; 
+            voMap[vo].pilots.add(flight.callsign);
+            voMap[vo].flightsList.push(flight);
         }
     });
-    let scoredVOs = Object.entries(voMap).map(([vo, stats]) => { return { name: vo, flights: stats.count, pilots: stats.pilots.size, score: (stats.count * 2) + (stats.pilots.size * 3) }; });
+    let scoredVOs = Object.entries(voMap).map(([vo, stats]) => { return { name: vo, flights: stats.count, pilots: stats.pilots.size, score: (stats.count * 2) + (stats.pilots.size * 3), flightsList: stats.flightsList }; });
     if (searchTerm) scoredVOs = scoredVOs.filter(vo => vo.name.toLowerCase().includes(searchTerm));
     scoredVOs.sort((a, b) => b.score - a.score);
 
@@ -319,14 +321,42 @@ function renderLeaderboard(searchTerm) {
     const fragment = document.createDocumentFragment();
     scoredVOs.forEach((entry, index) => {
         let rankStr = `${index + 1}.`;
-        if (index === 0) rankStr = `<span class="medal-1">🥇 1st</span>`;
-        if (index === 1) rankStr = `<span class="medal-2">🥈 2nd</span>`;
-        if (index === 2) rankStr = `<span class="medal-3">🥉 3rd</span>`;
+        if (index === 0) rankStr = `<span class="medal-1">1st</span>`;
+        if (index === 1) rankStr = `<span class="medal-2">2nd</span>`;
+        if (index === 2) rankStr = `<span class="medal-3">3rd</span>`;
         const tr = document.createElement('tr');
-        tr.innerHTML = `<td style="font-weight:bold;">${rankStr}</td><td style="color:var(--neon-cyan); font-weight:bold;">${entry.name}</td><td>${entry.flights}</td><td>${entry.pilots}</td><td style="color:var(--neon-pink); font-weight:bold; font-size:16px;">${entry.score} Pts</td>`;
+        tr.style.cursor = "pointer";
+        tr.onclick = () => openVADetails(entry);
+        tr.innerHTML = `<td style="font-weight:bold;">${rankStr}</td><td style="color:var(--neon-cyan); font-weight:bold;">${entry.name} ▾</td><td>${entry.flights}</td><td>${entry.pilots}</td><td style="color:var(--neon-pink); font-weight:bold; font-size:16px;">${entry.score} Pts</td>`;
         fragment.appendChild(tr);
     });
     tbody.innerHTML = ""; tbody.appendChild(fragment);
+}
+
+function openVADetails(entry) {
+    document.getElementById("va-panel-title").innerText = entry.name;
+    document.getElementById("va-stat-flights").innerText = entry.flights;
+    document.getElementById("va-stat-pilots").innerText = entry.pilots;
+    document.getElementById("va-stat-score").innerText = `${entry.score} Pts`;
+
+    const listDiv = document.getElementById("va-pilots-list");
+    if (entry.flightsList && entry.flightsList.length > 0) {
+        listDiv.innerHTML = entry.flightsList.map(f => `
+            <div style="background:rgba(0,0,0,0.4); padding:10px; border-radius:6px; border:1px solid rgba(255,255,255,0.08); display:flex; justify-content:space-between; align-items:center;">
+                <div>
+                    <strong style="color:var(--neon-cyan);">${f.callsign}</strong><br>
+                    <span style="font-size:11px; color:#aaa;">${f.username || "Pilot"} • ${f.aircraftName || ""}</span>
+                </div>
+                <div style="text-align:right; font-size:11px; color:#00FF00;">
+                    ${Math.round(f.altitude || 0)} ft • ${Math.round(f.speed || 0)} kts
+                </div>
+            </div>
+        `).join("");
+    } else {
+        listDiv.innerHTML = `<div style="color:gray; text-align:center;">No active flights for this VA.</div>`;
+    }
+
+    openPanel("va-side-panel");
 }
 
 function openPanel(panelId) {

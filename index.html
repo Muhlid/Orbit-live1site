@@ -236,6 +236,39 @@
         <button class="glass-submit-btn" onclick="logoutProfile()" style="width:100%; border-color:#FF3366; color:#FF3366;">Log Out</button>
     </div>
     </div>
+    <!-- VA DETAY PANELİ -->
+    <div id="va-side-panel" class="side-panel">
+        <div class="panel-header">
+            <h2 id="va-panel-title" style="margin:0; color:var(--neon-cyan);">VA Details</h2>
+            <button class="panel-close-btn" onclick="closeSidePanels()">&#x2715;</button>
+        </div>
+        
+        <div style="margin-bottom:20px; font-size:13px; color:gray;">
+            Virtual Organization Live Overview & Statistics
+        </div>
+
+        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:20px;">
+            <div style="background:rgba(255,255,255,0.05); padding:12px; border-radius:8px;">
+                <span style="font-size:10px; color:gray;">Active Flights</span><br>
+                <strong id="va-stat-flights" style="font-size:18px; color:var(--neon-cyan);">0</strong>
+            </div>
+            <div style="background:rgba(255,255,255,0.05); padding:12px; border-radius:8px;">
+                <span style="font-size:10px; color:gray;">Unique Pilots</span><br>
+                <strong id="va-stat-pilots" style="font-size:18px; color:var(--neon-pink);">0</strong>
+            </div>
+        </div>
+
+        <div style="background:rgba(0,245,212,0.05); border:1px solid rgba(0,245,212,0.2); padding:12px; border-radius:8px; margin-bottom:20px;">
+            <span style="font-size:11px; color:var(--neon-cyan); font-weight:bold;">VO SCORE CALCULATION</span><br>
+            <span style="font-size:12px; color:#ccc;">Score = (Flights × 2) + (Pilots × 3)<br>Total Score: <strong id="va-stat-score" style="color:#fff;">0 Pts</strong></span>
+        </div>
+
+        <h3 style="color:var(--neon-cyan); border-bottom:1px solid rgba(0,245,212,0.3); padding-bottom:5px; margin-bottom:15px; font-size:16px;">Active Pilots in Air</h3>
+        <div id="va-pilots-list" style="max-height:300px; overflow-y:auto; display:flex; flexDirection:column; gap:8px;">
+            <div style="color:gray; text-align:center;">Loading pilots...</div>
+        </div>
+    </div>
+
     <div id="panel-overlay" class="panel-overlay" onclick="closeSidePanels()"></div>
 
     <script src="app.js"></script>
