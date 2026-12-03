@@ -184,11 +184,13 @@ async function loadAtisMetar(sessionId, icao) {
 
     let metarText = "METAR data unavailable.";
     try {
-        const metarRes = await fetch(`https://tgftp.nws.noaa.gov/data/observations/metar/stations/${icao}.TXT`);
+        const metarRes = await fetch(`https://api.checkwx.com/metar/${icao}/decoded`, {
+            headers: { "X-API-Key": "free" }
+        });
         if (metarRes.ok) {
-            const raw = await metarRes.text();
-            if (raw && raw.trim().length > 5) {
-                metarText = raw.trim();
+            const metarJson = await metarRes.json();
+            if (metarJson && metarJson.data && metarJson.data.length > 0) {
+                metarText = metarJson.data[0].raw_text || metarJson.data[0];
             }
         }
     } catch(e) {}
@@ -199,6 +201,18 @@ async function loadAtisMetar(sessionId, icao) {
             const metarData2 = await metarRes2.json();
             if (metarData2 && metarData2.length > 0 && metarData2[0].rawOb) {
                 metarText = metarData2[0].rawOb;
+            }
+        } catch(e) {}
+    }
+
+    if (metarText === "METAR data unavailable.") {
+        try {
+            const metarRes3 = await fetch(`https://tgftp.nws.noaa.gov/data/observations/metar/stations/${icao}.TXT`);
+            if (metarRes3.ok) {
+                const raw = await metarRes3.text();
+                if (raw && raw.trim().length > 5) {
+                    metarText = raw.trim();
+                }
             }
         } catch(e) {}
     }
@@ -394,6 +408,22 @@ function openVADetails(entry) {
     document.getElementById("va-stat-pilots").innerText = entry.pilots;
     document.getElementById("va-stat-score").innerText = `${entry.score} Pts`;
 
+    // Find top active pilot for this VA
+    const pilotCounts = {};
+    if (entry.flightsList) {
+        entry.flightsList.forEach(f => {
+            const pName = f.username || f.callsign || "Unknown Pilot";
+            pilotCounts[pName] = (pilotCounts[pName] || 0) + 1;
+        });
+    }
+    const sortedPilots = Object.entries(pilotCounts).sort((a,b) => b[1] - a[1]);
+    const topPilotElem = document.getElementById("va-top-pilot");
+    if (sortedPilots.length > 0) {
+        topPilotElem.innerText = `${sortedPilots[0][0]} (${sortedPilots[0][1]} active flights)`;
+    } else {
+        topPilotElem.innerText = "No active flights";
+    }
+
     const listDiv = document.getElementById("va-pilots-list");
     if (entry.flightsList && entry.flightsList.length > 0) {
         listDiv.innerHTML = entry.flightsList.map(f => `
@@ -492,7 +522,7 @@ function showFlightOnMap() {
     
     const planeIcon = L.divIcon({
         className: 'custom-plane-icon',
-        html: `<div style="transform: rotate(${currentSelectedFlight.heading || 0}deg); color: #00F5D4; font-size: 24px;">✈️</div>`,
+        html: `<div style="transform: rotate(${currentSelectedFlight.heading || 0}deg); color: #00F5D4; font-size: 20px; font-weight: bold; text-shadow: 0 0 4px #000;">▲</div>`,
         iconSize: [24, 24],
         iconAnchor: [12, 12]
     });
