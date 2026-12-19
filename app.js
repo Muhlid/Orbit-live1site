@@ -1,8 +1,13 @@
-const API_URL = "https://orbtlive.vercel.app/api/flights";
+const API_URL = "/api/flight";
+const IF_AUTH_URL = "https://api.infiniteflight.com/auth/v2/connect/authorize";
 const CACHE_TTL_MS = 4.5 * 60 * 1000;
+const ORG_CLIENT_COOLDOWN_MS = 60 * 1000; // 5/min rate-limit koruması
+
 const CACHE_KEYS = {
-    MAIN: "orbitlive_cache_main_v4",
-    ROUTES: "orbitlive_cache_routes_v4",
+    MAIN: "orbitlive_cache_main_v5",
+    ROUTES: "orbitlive_cache_routes_v5",
+    ORGS: "orbitlive_cache_orgs_v5",
+    OAUTH: "orbitlive_oauth_tokens_v1",
     PROFILE_PREFIX: "orbitlive_cache_prof_"
 };
 
@@ -28,7 +33,8 @@ let currentSelectedFlight = null;
 let searchTimeout = null;
 let leafletMap = null;
 let currentGeneratedPlan = null;
-let visibleFlightLimit = 100; // DOM kasmasını önlemek için sayfalama limiti
+let visibleFlightLimit = 100;
+let lastOrgFetchAt = 0;
 
 function showToast(msg) {
     const el = document.getElementById("toast-banner");
@@ -36,30 +42,25 @@ function showToast(msg) {
     el.innerText = msg;
     el.classList.remove("hidden");
     clearTimeout(el._timer);
-    el._timer = setTimeout(() => el.classList.add("hidden"), 2800);
+    el._timer = setTimeout(() => el.classList.add("hidden"), 3000);
 }
 
-// --- MESAFE (NAUTICAL MILES) HESABI ---
 function calculateDistanceNM(lat1, lon1, lat2, lon2) {
     const toRad = deg => (deg * Math.PI) / 180;
     const R_NM = 3440.065;
     const dLat = toRad(lat2 - lat1);
     const dLon = toRad(lon2 - lon1);
-    const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-              Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
-              Math.sin(dLon / 2) * Math.sin(dLon / 2);
-    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    return Math.round(R_NM * c);
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+    return Math.round(R_NM * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))));
 }
 
-// --- ÖNBELLEK (CACHE) YÖNETİMİ ---
-function getCache(key) {
+function getCache(key, customTtl = CACHE_TTL_MS) {
     try {
         const raw = localStorage.getItem(key);
         if (!raw) return null;
         const parsed = JSON.parse(raw);
         if (!parsed || !parsed.timestamp) return null;
-        if (Date.now() - parsed.timestamp > CACHE_TTL_MS) {
+        if (Date.now() - parsed.timestamp > customTtl) {
             localStorage.removeItem(key);
             return null;
         }
@@ -71,15 +72,361 @@ function getCache(key) {
 
 function setCache(key, data) {
     try {
-        localStorage.setItem(key, JSON.stringify({
-            timestamp: Date.now(),
-            data: data
-        }));
+        localStorage.setItem(key, JSON.stringify({ timestamp: Date.now(), data }));
+    } catch (e) {}
+}
+
+// =========================================================
+// OAUTH2 PKCE FLOW (INFINITE FLIGHT LIVE API v3)
+// =========================================================
+function generateRandomString(length = 64) {
+    const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~";
+    const arr = new Uint8Array(length);
+    crypto.getRandomValues(arr);
+    return Array.from(arr, x => chars[x % chars.length]).join("");
+}
+
+async function generateCodeChallenge(verifier) {
+    const data = new TextEncoder().encode(verifier);
+    const digest = await crypto.subtle.digest("SHA-256", data);
+    return btoa(String.fromCharCode(...new Uint8Array(digest)))
+        .replace(/\+/g, "-")
+        .replace(/\//g, "_")
+        .replace(/=+$/, "");
+}
+
+function getOAuthTokens() {
+    try {
+        return JSON.parse(localStorage.getItem(CACHE_KEYS.OAUTH) || "null");
     } catch (e) {
-        console.warn("Cache storage limit reached");
+        return null;
     }
 }
 
+function saveOAuthTokens(tokenObj) {
+    if (!tokenObj || !tokenObj.access_token) return;
+    const saved = {
+        access_token: tokenObj.access_token,
+        refresh_token: tokenObj.refresh_token || (getOAuthTokens()?.refresh_token || ""),
+        expires_at: Date.now() + ((tokenObj.expires_in || 1800) - 90) * 1000
+    };
+    localStorage.setItem(CACHE_KEYS.OAUTH, JSON.stringify(saved));
+    updateOAuthUI();
+}
+
+function disconnectInfiniteFlightOAuth() {
+    localStorage.removeItem(CACHE_KEYS.OAUTH);
+    localStorage.removeItem(CACHE_KEYS.ORGS);
+    updateOAuthUI();
+    renderLiveOrganizations([]);
+    showToast("Disconnected from Infinite Flight OAuth2");
+}
+
+function updateOAuthUI() {
+    const tokens = getOAuthTokens();
+    const discView = document.getElementById("oauth-disconnected-view");
+    const connView = document.getElementById("oauth-connected-view");
+    if (!discView || !connView) return;
+
+    if (tokens && tokens.access_token) {
+        discView.classList.add("hidden");
+        connView.classList.remove("hidden");
+    } else {
+        discView.classList.remove("hidden");
+        connView.classList.add("hidden");
+    }
+}
+
+async function startInfiniteFlightOAuth() {
+    try {
+        const cfgRes = await fetch(`${API_URL}?action=auth_config`);
+        const cfg = await cfgRes.json();
+        if (!cfg.clientId) {
+            showToast("IF_CLIENT_ID is missing on Vercel environment.");
+            return;
+        }
+
+        const state = generateRandomString(24);
+        const verifier = generateRandomString(64);
+        const challenge = await generateCodeChallenge(verifier);
+        const redirectUri = window.location.origin;
+
+        sessionStorage.setItem("if_oauth_state", state);
+        sessionStorage.setItem("if_oauth_verifier", verifier);
+        sessionStorage.setItem("if_oauth_redirect", redirectUri);
+
+        const scopes = [
+            "openid",
+            "profile",
+            "offline_access",
+            "live:organizations.read",
+            "live:members.read",
+            "live:aircraft.read",
+            "live:schedules.read"
+        ].join(" ");
+
+        const params = new URLSearchParams({
+            response_type: "code",
+            client_id: cfg.clientId,
+            redirect_uri: redirectUri,
+            scope: scopes,
+            state: state,
+            code_challenge: challenge,
+            code_challenge_method: "S256"
+        });
+
+        window.location.href = `${IF_AUTH_URL}?${params.toString()}`;
+    } catch (e) {
+        showToast("OAuth2 initialization failed.");
+    }
+}
+
+async function handleOAuthCallbackIfPresent() {
+    const urlParams = new URLSearchParams(window.location.search);
+    const code = urlParams.get("code");
+    const state = urlParams.get("state");
+    if (!code) return;
+
+    const savedState = sessionStorage.getItem("if_oauth_state");
+    const verifier = sessionStorage.getItem("if_oauth_verifier");
+    const redirectUri = sessionStorage.getItem("if_oauth_redirect") || window.location.origin;
+
+    window.history.replaceState({}, document.title, window.location.pathname);
+
+    if (!verifier || (savedState && state !== savedState)) {
+        showToast("OAuth2 security state mismatch. Please try again.");
+        return;
+    }
+
+    showToast("Completing Infinite Flight OAuth2 login...");
+    try {
+        const res = await fetch(`${API_URL}?action=oauth_token`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                grant_type: "authorization_code",
+                code,
+                redirect_uri: redirectUri,
+                code_verifier: verifier
+            })
+        });
+        const data = await res.json();
+        if (res.ok && data.access_token) {
+            saveOAuthTokens(data);
+            showToast("Infinite Flight OAuth2 Connected!");
+            loadLiveOrganizations(true);
+        } else {
+            showToast(data.error_description || data.error || "OAuth2 token exchange failed.");
+        }
+    } catch (e) {
+        showToast("OAuth2 network error.");
+    }
+}
+
+async function getValidUserAccessToken() {
+    const tokens = getOAuthTokens();
+    if (!tokens || !tokens.access_token) return null;
+
+    if (Date.now() < tokens.expires_at) {
+        return tokens.access_token;
+    }
+
+    if (!tokens.refresh_token) {
+        disconnectInfiniteFlightOAuth();
+        return null;
+    }
+
+    try {
+        const res = await fetch(`${API_URL}?action=oauth_token`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                grant_type: "refresh_token",
+                refresh_token: tokens.refresh_token
+            })
+        });
+        const data = await res.json();
+        if (res.ok && data.access_token) {
+            saveOAuthTokens(data);
+            return data.access_token;
+        }
+    } catch (e) {}
+    return null;
+}
+
+// =========================================================
+// LIVE ORGANIZATIONS (FILO, HANGAR, ÜYELER, SEFER TAKVİMİ)
+// =========================================================
+async function loadLiveOrganizations(forceSync = false) {
+    const area = document.getElementById("orgs-content-area");
+    const token = await getValidUserAccessToken();
+    if (!token) {
+        if (area) {
+            area.innerHTML = `<div class="empty-cell">Please sign in with Infinite Flight in <strong>My Profile</strong> to access your Live Organizations.</div>`;
+        }
+        return;
+    }
+
+    // 5/min rate-limit koruması (Client-side cooldown + LocalStorage cache)
+    const cachedOrgs = getCache(CACHE_KEYS.ORGS, 90 * 1000);
+    if (!forceSync && cachedOrgs && cachedOrgs.data) {
+        renderLiveOrganizations(cachedOrgs.data);
+        return;
+    }
+
+    if (forceSync && Date.now() - lastOrgFetchAt < ORG_CLIENT_COOLDOWN_MS) {
+        const waitSec = Math.ceil((ORG_CLIENT_COOLDOWN_MS - (Date.now() - lastOrgFetchAt)) / 1000);
+        showToast(`Rate-limit protection active (5/min). Wait ${waitSec}s.`);
+        if (cachedOrgs && cachedOrgs.data) renderLiveOrganizations(cachedOrgs.data);
+        return;
+    }
+
+    if (area) {
+        area.innerHTML = `<div class="empty-cell">Syncing Live Organizations from Infinite Flight v3...</div>`;
+    }
+
+    try {
+        lastOrgFetchAt = Date.now();
+        const uKey = localStorage.getItem("if_username") || "oauth_pilot";
+        const res = await fetch(`${API_URL}?action=organizations&userKey=${encodeURIComponent(uKey)}&force=${forceSync ? "1" : "0"}`, {
+            headers: { "Authorization": `Bearer ${token}` }
+        });
+        const data = await res.json();
+
+        if (!res.ok) {
+            if (area) area.innerHTML = `<div class="empty-cell" style="color:#FF3366;">${data.error || "Unable to load organizations."}</div>`;
+            return;
+        }
+
+        const orgs = Array.isArray(data.organizations) ? data.organizations : [];
+        setCache(CACHE_KEYS.ORGS, orgs);
+        renderLiveOrganizations(orgs);
+        if (forceSync) showToast("Live Organizations synced!");
+    } catch (e) {
+        if (area) area.innerHTML = `<div class="empty-cell" style="color:#FF3366;">Network error while syncing Live Organizations.</div>`;
+    }
+}
+
+function switchOrgSubTab(orgId, subTab, btnEl) {
+    const card = document.getElementById(`org-card-${orgId}`);
+    if (!card) return;
+    card.querySelectorAll(".org-sub-btn").forEach(b => b.classList.remove("active"));
+    card.querySelectorAll(".org-sub-view").forEach(v => v.classList.add("hidden"));
+    if (btnEl) btnEl.classList.add("active");
+    const target = document.getElementById(`org-view-${orgId}-${subTab}`);
+    if (target) target.classList.remove("hidden");
+}
+
+function dispatchOrgScheduleToSimbrief(callsign, modelName) {
+    const acIcao = mapAircraftToSimbriefCode(modelName);
+    const sbId = localStorage.getItem("if_simbrief_id") || "";
+    const params = new URLSearchParams({
+        type: acIcao,
+        fltnum: (callsign || "").replace(/[^0-9]/g, "") || "101",
+        airline: (callsign || "").replace(/[^A-Z]/gi, "").slice(0, 3) || "ORB"
+    });
+    if (sbId) params.set("userid", sbId);
+    window.open(`https://dispatch.simbrief.com/options/custom?${params.toString()}`, "_blank", "noopener,noreferrer");
+}
+
+function renderLiveOrganizations(orgs) {
+    const area = document.getElementById("orgs-content-area");
+    if (!area) return;
+
+    if (!orgs || orgs.length === 0) {
+        area.innerHTML = `<div class="empty-cell">No active Live Organizations found for your Infinite Flight account.</div>`;
+        return;
+    }
+
+    const roleNames = { 0: "Member", 1: "Admin", 2: "Owner" };
+
+    area.innerHTML = orgs.map(org => {
+        const aircraftList = Array.isArray(org.aircraft) ? org.aircraft : [];
+        const membersList = Array.isArray(org.members) ? org.members : [];
+        const schedulesList = Array.isArray(org.schedules) ? org.schedules : [];
+
+        // Filo uçaklarını hangarda vs aktif slotta ve canlı uçuşta mı kontrol et
+        const acHtml = aircraftList.length > 0 ? `<div class="fleet-grid">${aircraftList.map(ac => {
+            const isHangared = ac.isFleetActiveSlot === false || ac.visibility === 0;
+            const liveMatch = flightsData.find(f =>
+                (f.callsign || "").toUpperCase() === (ac.registration || "").toUpperCase()
+            );
+
+            let statusBadge = isHangared
+                ? `<span class="fleet-status-hangar">HANGARED / STORAGE</span>`
+                : `<span class="fleet-status-active">ACTIVE FLEET</span>`;
+
+            if (liveMatch) {
+                statusBadge = `<span class="fleet-status-airborne">AIRBORNE • ${Math.round(liveMatch.altitude || 0)} ft</span>`;
+            }
+
+            return `
+                <div class="fleet-item">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                        <strong style="color:var(--neon-cyan); font-size:14px;">${ac.registration || "NO-REG"}</strong>
+                        ${statusBadge}
+                    </div>
+                    <div style="font-size:12px; color:#ddd;">${ac.modelName || "Aircraft"}</div>
+                    <div style="font-size:10px; color:var(--text-muted); margin-top:4px;">Fleet Rank #${ac.fleetRank || "-"} • Priority ${ac.fleetPriority || 0}</div>
+                </div>
+            `;
+        }).join("")}</div>` : `<div class="empty-cell">No aircraft registered in this organization.</div>`;
+
+        // Sefer Takvimi (Schedules)
+        const schedHtml = schedulesList.length > 0 ? schedulesList.map(sch => {
+            const assignedAc = aircraftList.find(a => a.id === sch.aircraftId);
+            const regText = assignedAc ? `${assignedAc.registration} (${assignedAc.modelName})` : "Assigned Fleet Aircraft";
+            const modelForSb = assignedAc ? assignedAc.modelName : "B77W";
+            return `
+                <div style="background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.08); border-radius:10px; padding:12px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                    <div>
+                        <strong style="color:var(--neon-cyan); font-size:14px;">${sch.callsign || "SCHEDULED"}</strong>
+                        <span style="font-size:11px; color:var(--text-muted); margin-left:8px;">Seq #${sch.sequence || 1}</span>
+                        <div style="font-size:12px; color:#ccc; margin-top:3px;">${regText}</div>
+                    </div>
+                    <button class="icon-btn" style="font-size:11px; padding:6px 12px;" onclick="dispatchOrgScheduleToSimbrief('${sch.callsign || ""}', '${modelForSb}')">Dispatch SimBrief</button>
+                </div>
+            `;
+        }).join("") : `<div class="empty-cell">No open schedules currently active.</div>`;
+
+        // Üyeler & Aktif Liftler
+        const memHtml = membersList.length > 0 ? membersList.map(m => `
+            <div style="display:flex; justify-content:space-between; align-items:center; padding:8px 10px; border-bottom:1px solid rgba(255,255,255,0.06);">
+                <div>
+                    <strong style="color:#fff;">${m.username || "Pilot"}</strong>
+                    <span style="font-size:11px; color:var(--neon-pink); margin-left:8px;">${roleNames[m.role] || "Member"}</span>
+                </div>
+                <span style="font-size:11px; color:var(--neon-cyan); font-weight:bold;">${m.activeLifts || 0} Active Lifts</span>
+            </div>
+        `).join("") : `<div class="empty-cell">Member list unavailable.</div>`;
+
+        return `
+            <div id="org-card-${org.id}" class="org-card">
+                <div class="org-card-top">
+                    <div>
+                        <h4 style="margin:0; font-size:18px; color:var(--neon-cyan);">${org.name}</h4>
+                        <p style="margin:4px 0 0 0; font-size:12px; color:var(--text-muted);">${org.description || "Active Infinite Flight Organization"}</p>
+                    </div>
+                    <span class="org-role-badge">Your Role: ${roleNames[org.role] || "Member"}</span>
+                </div>
+
+                <div class="org-sub-tabs">
+                    <button class="org-sub-btn active" onclick="switchOrgSubTab('${org.id}', 'fleet', this)">Fleet &amp; Hangar (${aircraftList.length})</button>
+                    <button class="org-sub-btn" onclick="switchOrgSubTab('${org.id}', 'schedules', this)">Open Schedules (${schedulesList.length})</button>
+                    <button class="org-sub-btn" onclick="switchOrgSubTab('${org.id}', 'members', this)">Members &amp; Lifts (${membersList.length})</button>
+                </div>
+
+                <div id="org-view-${org.id}-fleet" class="org-sub-view">${acHtml}</div>
+                <div id="org-view-${org.id}-schedules" class="org-sub-view hidden">${schedHtml}</div>
+                <div id="org-view-${org.id}-members" class="org-sub-view hidden">${memHtml}</div>
+            </div>
+        `;
+    }).join("");
+}
+
+// =========================================================
+// CACHE TIMER & MAIN FLIGHT FETCH
+// =========================================================
 function updateCacheTimerUI() {
     const timerEl = document.getElementById("cache-timer");
     const refreshBtn = document.getElementById("btn-smart-refresh");
@@ -126,7 +473,6 @@ function smartRefreshData() {
     fetchFlightData(true);
 }
 
-// --- ANA VERİ ÇEKİCİ (4.5 DK ÖNBELLEKLİ) ---
 async function fetchFlightData(forceRefresh = false) {
     if (!forceRefresh) {
         const cached = getCache(CACHE_KEYS.MAIN);
@@ -180,7 +526,6 @@ function applyFlightPayload(data) {
     }
 }
 
-// --- TEKİL UÇUŞ PLANI ÇEKİCİ (SADECE PİLOT KARTI AÇILDIĞINDA ÇALIŞIR - SIFIR KASMA) ---
 async function fetchSingleFlightPlan(flight) {
     if (!flight || !flight.sessionId || !flight.flightId) return;
     try {
@@ -222,6 +567,9 @@ async function fetchSingleFlightPlan(flight) {
     }
 }
 
+// Başlangıç
+updateOAuthUI();
+handleOAuthCallbackIfPresent();
 fetchFlightData(false);
 setInterval(() => {
     if (!getCache(CACHE_KEYS.MAIN)) {
@@ -236,7 +584,6 @@ function updateAtcBadges() {
     document.getElementById("badge-training").innerText = `${trn} ATC`;
 }
 
-// --- MOBİL COLLAPSIBLE LIVE TRENDS ---
 function toggleMobileTrends() {
     if (window.innerWidth >= 900) return;
     const body = document.getElementById("trends-body");
@@ -255,7 +602,7 @@ function switchTab(tabId, btnEl) {
 
     const sidebar = document.getElementById("trends-sidebar");
     if (sidebar) {
-        if (tabId === "atc" || tabId === "leaderboard" || tabId === "planner") {
+        if (["atc", "leaderboard", "planner", "orgs"].includes(tabId)) {
             sidebar.classList.add("mobile-hidden-tab");
         } else {
             sidebar.classList.remove("mobile-hidden-tab");
@@ -264,13 +611,15 @@ function switchTab(tabId, btnEl) {
 
     if (tabId === "atc") document.getElementById("tab-atc").classList.add("active");
     else if (tabId === "leaderboard") document.getElementById("tab-leaderboard").classList.add("active");
-    else if (tabId === "planner") document.getElementById("tab-planner").classList.add("active");
+    else if (tabId === "orgs") {
+        document.getElementById("tab-orgs").classList.add("active");
+        loadLiveOrganizations(false);
+    } else if (tabId === "planner") document.getElementById("tab-planner").classList.add("active");
     else document.getElementById("tab-flights").classList.add("active");
 
-    if (tabId !== "planner") renderActiveTab();
+    if (tabId !== "planner" && tabId !== "orgs") renderActiveTab();
 }
 
-// --- LIVE TRENDS (TOP AIRCRAFT & BUSIEST AIRPORTS DEP/ARR) ---
 function updateTrendingWidget() {
     const srvFilter = document.getElementById("trendServer").value;
     const acCounts = {};
@@ -333,7 +682,6 @@ function updateTrendingWidget() {
     }
 }
 
-// --- SORTING & SEARCH ---
 function setSort(col) {
     if (sortCol === col) sortAsc = !sortAsc;
     else { sortCol = col; sortAsc = true; }
@@ -424,7 +772,6 @@ function renderFlightsTable(serverFilter, searchTerm) {
     tbody.appendChild(fragment);
 }
 
-// --- ATC DIRECTORY & METAR FIX ---
 function renderAtcTables(searchTerm) {
     const typesMap = { 0: "GND", 1: "TWR", 2: "UNICOM", 3: "CLR", 4: "APP", 5: "DEP", 6: "CTR", 7: "ATIS" };
     const typeOrder = [7, 3, 0, 1, 5, 4];
@@ -506,20 +853,7 @@ async function fetchRealMetar(icao) {
         const res1 = await fetch(`https://metar.vatsim.net/${cleanIcao}`);
         if (res1.ok) {
             const txt = await res1.text();
-            if (txt && txt.trim().length > 6 && !txt.includes("No METAR")) {
-                return txt.trim();
-            }
-        }
-    } catch (e) {}
-
-    try {
-        const targetUrl = encodeURIComponent(`https://aviationweather.gov/api/data/metar?ids=${cleanIcao}&format=raw`);
-        const res2 = await fetch(`https://api.allorigins.win/raw?url=${targetUrl}`);
-        if (res2.ok) {
-            const txt = await res2.text();
-            if (txt && txt.trim().length > 6 && txt.includes(cleanIcao)) {
-                return txt.trim();
-            }
+            if (txt && txt.trim().length > 6 && !txt.includes("No METAR")) return txt.trim();
         }
     } catch (e) {}
 
@@ -547,9 +881,7 @@ async function loadAtisMetar(sessionId, icao, uniqueKey) {
     try {
         const atisRes = await fetch(`${API_URL}?action=atis&sessionId=${sessionId}&icao=${icao}`);
         const atisData = await atisRes.json();
-        if (atisData.errorCode === 0 && atisData.result) {
-            atisText = atisData.result;
-        }
+        if (atisData.errorCode === 0 && atisData.result) atisText = atisData.result;
     } catch (e) {}
 
     const metarText = await fetchRealMetar(icao);
@@ -561,7 +893,6 @@ async function loadAtisMetar(sessionId, icao, uniqueKey) {
     btn.style.display = "none";
 }
 
-// --- AI PLANNER & SIMBRIEF ENTEGRASYONU ---
 function mapAircraftToSimbriefCode(acName) {
     const n = (acName || "").toUpperCase();
     if (n.includes("777-300") || n.includes("77W")) return "B77W";
@@ -619,13 +950,9 @@ async function generateFlightBriefing() {
     ]);
 
     let cleanRoute = "DCT";
-    if ((dep === "KJFK" && arr === "KLAX") || (dep === "KLAX" && arr === "KJFK")) {
-        cleanRoute = "ELIOT BETTE MERIT KEPEC";
-    } else if ((dep === "EGLL" && arr === "EDDF") || (dep === "EDDF" && arr === "EGLL")) {
-        cleanRoute = "CLN DVR UL9 DIKAS UL607 TRACT";
-    } else if ((dep === "LTFM" && arr === "EGLL") || (dep === "EGLL" && arr === "LTFM")) {
-        cleanRoute = "VADEN UL610 BUDOP UL602 RKN";
-    }
+    if ((dep === "KJFK" && arr === "KLAX") || (dep === "KLAX" && arr === "KJFK")) cleanRoute = "ELIOT BETTE MERIT KEPEC";
+    else if ((dep === "EGLL" && arr === "EDDF") || (dep === "EDDF" && arr === "EGLL")) cleanRoute = "CLN DVR UL9 DIKAS UL607 TRACT";
+    else if ((dep === "LTFM" && arr === "EGLL") || (dep === "EGLL" && arr === "LTFM")) cleanRoute = "VADEN UL610 BUDOP UL602 RKN";
 
     const acIcao = mapAircraftToSimbriefCode(myAircraft);
 
@@ -676,7 +1003,6 @@ async function generateFlightBriefing() {
                 <button class="btn-approve-sb" onclick="approveAndSendToSimbrief()">${approveBtnLabel}</button>
                 <button class="btn-change-route" onclick="generateFlightBriefing()">Change Route</button>
             </div>
-            ${!simbriefId ? `<div style="font-size:11px; color:var(--text-muted); margin-top:8px; text-align:center;">Tip: Enter your SimBrief ID in My Profile for direct pilot profile linking.</div>` : ""}
         </div>
     `;
 }
@@ -692,16 +1018,11 @@ function approveAndSendToSimbrief() {
         fltnum: p.callsign.replace(/[^0-9]/g, "") || "101",
         airline: p.callsign.replace(/[^A-Z]/gi, "").slice(0, 3) || "ORB"
     });
-    if (p.simbriefId) {
-        params.set("userid", p.simbriefId);
-    }
-    const sbUrl = `https://dispatch.simbrief.com/options/custom?${params.toString()}`;
-    window.open(sbUrl, "_blank", "noopener,noreferrer");
+    if (p.simbriefId) params.set("userid", p.simbriefId);
+    window.open(`https://dispatch.simbrief.com/options/custom?${params.toString()}`, "_blank", "noopener,noreferrer");
 }
 
-// --- VO LEADERBOARD (ATC OPS + HUB DOMINANCE + RIVALRY ALERT) ---
 function renderLeaderboard(searchTerm) {
-    // Aktif ATC meydanlarının koordinat haritasını oluştur (Sadece meydan adına değil, aktif ATC hava sahasına yakınlığa da bakar)
     const activeAtcPoints = [];
     const activeAtcIcaos = new Set();
 
@@ -736,7 +1057,6 @@ function renderLeaderboard(searchTerm) {
 
         let inAtcAirspace = activeAtcIcaos.has(orig) || activeAtcIcaos.has(dest);
 
-        // Eğer FPL meydanı ATC ile eşleşmediyse uçağın canlı koordinatını aktif ATC meydanlarıyla karşılaştır (35 NM)
         if (!inAtcAirspace && flight.latitude != null && flight.longitude != null) {
             const fLat = Number(flight.latitude);
             const fLon = Number(flight.longitude);
@@ -748,9 +1068,7 @@ function renderLeaderboard(searchTerm) {
             }
         }
 
-        if (inAtcAirspace) {
-            voMap[vo].atcOps++;
-        }
+        if (inAtcAirspace) voMap[vo].atcOps++;
 
         [orig, dest].forEach(icao => {
             if (icao && icao.length === 4 && icao !== "N/A") {
@@ -855,8 +1173,7 @@ function openVADetails(entry) {
         });
     }
     const sortedPilots = Object.entries(pilotCounts).sort((a, b) => b[1] - a[1]);
-    const topPilotElem = document.getElementById("va-top-pilot");
-    topPilotElem.innerText = sortedPilots.length > 0
+    document.getElementById("va-top-pilot").innerText = sortedPilots.length > 0
         ? `${sortedPilots[0][0]} (${sortedPilots[0][1]} active flights)`
         : "No active flights";
 
@@ -891,7 +1208,6 @@ function downloadVACard() {
     });
 }
 
-// --- SIDE PANELS & PILOT CARD ---
 function openPanel(panelId) {
     document.querySelectorAll(".side-panel").forEach(p => p.classList.remove("active"));
     document.getElementById(panelId).classList.add("active");
@@ -957,10 +1273,8 @@ function openPilotCard(f) {
     openPanel("pilot-side-panel");
 }
 
-// --- LIVE RADAR MAP ---
 function showFlightOnMap() {
     if (!currentSelectedFlight) return;
-
     const lat = parseFloat(currentSelectedFlight.latitude);
     const lon = parseFloat(currentSelectedFlight.longitude);
 
@@ -1125,9 +1439,9 @@ function downloadPilotCard() {
     });
 }
 
-// --- PROFILE PANEL ---
 function openSettingsPanel() {
     openPanel("profile-side-panel");
+    updateOAuthUI();
     const savedUser = localStorage.getItem("if_username");
     const savedSb = localStorage.getItem("if_simbrief_id") || "";
 
@@ -1152,9 +1466,7 @@ function openProfilePanel() { openSettingsPanel(); }
 function saveProfileSettings() {
     const input = document.getElementById("ifUsernameInput").value.trim();
     const sbInput = document.getElementById("simbriefIdInput").value.trim();
-    if (sbInput) {
-        localStorage.setItem("if_simbrief_id", sbInput);
-    }
+    if (sbInput) localStorage.setItem("if_simbrief_id", sbInput);
     if (input) {
         localStorage.setItem("if_username", input);
         openSettingsPanel();
@@ -1163,11 +1475,8 @@ function saveProfileSettings() {
 
 function updateSimbriefOnly() {
     const val = document.getElementById("profSimbriefEdit").value.trim();
-    if (val) {
-        localStorage.setItem("if_simbrief_id", val);
-    } else {
-        localStorage.removeItem("if_simbrief_id");
-    }
+    if (val) localStorage.setItem("if_simbrief_id", val);
+    else localStorage.removeItem("if_simbrief_id");
     const sbBadge = document.getElementById("prof-sb-badge");
     if (sbBadge) sbBadge.innerText = val ? `SimBrief ID: ${val}` : "SimBrief ID: Not linked";
     showToast("SimBrief ID updated");
@@ -1243,7 +1552,6 @@ function renderProfileData(dataStats, dataCareer) {
     }
 }
 
-// --- AUTO PIREP ---
 let myLastFlightState = null;
 let lastLoggedFlightId = null;
 
