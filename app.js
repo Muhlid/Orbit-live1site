@@ -1,12 +1,13 @@
 const API_URL = "/api/flight";
 const IF_AUTH_URL = "https://api.infiniteflight.com/auth/v2/connect/authorize";
-const CACHE_TTL_MS = 4.5 * 60 * 1000;
-const ORG_CLIENT_COOLDOWN_MS = 60 * 1000; // 5/min rate-limit koruması
+const CACHE_TTL_MS = 20 * 1000; // 20s live telemetry refresh
+const ROUTE_TTL_MS = 5 * 60 * 1000;
+const ORG_CLIENT_COOLDOWN_MS = 60 * 1000;
 
 const CACHE_KEYS = {
-    MAIN: "orbitlive_cache_main_v5",
-    ROUTES: "orbitlive_cache_routes_v5",
-    ORGS: "orbitlive_cache_orgs_v5",
+    MAIN: "orbitlive_cache_main_v6",
+    ROUTES: "orbitlive_cache_routes_v6",
+    ORGS: "orbitlive_cache_orgs_v6",
     OAUTH: "orbitlive_oauth_tokens_v1",
     PROFILE_PREFIX: "orbitlive_cache_prof_"
 };
@@ -35,6 +36,7 @@ let leafletMap = null;
 let currentGeneratedPlan = null;
 let visibleFlightLimit = 100;
 let lastOrgFetchAt = 0;
+let activeFlightChips = new Set(["all"]);
 
 function showToast(msg) {
     const el = document.getElementById("toast-banner");
@@ -74,6 +76,83 @@ function setCache(key, data) {
     try {
         localStorage.setItem(key, JSON.stringify({ timestamp: Date.now(), data }));
     } catch (e) {}
+}
+
+// =========================================================
+// FLIGHT FILTER CHIPS (VERTICAL SPEED & AIRCRAFT TYPE)
+// =========================================================
+function toggleFlightChip(filterKey, btnEl) {
+    if (filterKey === "all") {
+        activeFlightChips.clear();
+        activeFlightChips.add("all");
+    } else {
+        activeFlightChips.delete("all");
+        if (activeFlightChips.has(filterKey)) {
+            activeFlightChips.delete(filterKey);
+        } else {
+            if (filterKey === "widebody") activeFlightChips.delete("narrowbody");
+            if (filterKey === "narrowbody") activeFlightChips.delete("widebody");
+
+            const phaseFilters = ["approach", "climb", "cruise"];
+            if (phaseFilters.includes(filterKey)) {
+                phaseFilters.forEach(p => {
+                    if (p !== filterKey) activeFlightChips.delete(p);
+                });
+            }
+            activeFlightChips.add(filterKey);
+        }
+        if (activeFlightChips.size === 0) {
+            activeFlightChips.add("all");
+        }
+    }
+
+    document.querySelectorAll("#flight-filter-chips .filter-chip").forEach(chip => {
+        const key = chip.getAttribute("data-filter");
+        chip.classList.toggle("active", activeFlightChips.has(key));
+    });
+
+    visibleFlightLimit = 100;
+    renderActiveTab();
+}
+
+function matchesFlightChips(f) {
+    if (activeFlightChips.has("all")) return true;
+
+    const ac = (f.aircraftName || "").toUpperCase();
+    const alt = Number(f.altitude || 0);
+    const spd = Number(f.speed || 0);
+    const vs = Number(f.verticalSpeed || 0);
+    const isWidebody = /(777|787|747|767|A350|A380|A330|A340|MD-11|DC-10|C-17|C-5)/.test(ac);
+
+    if (activeFlightChips.has("widebody") && !isWidebody) return false;
+    if (activeFlightChips.has("narrowbody") && isWidebody) return false;
+
+    if (activeFlightChips.has("approach")) {
+        const isDescending = alt > 100 && alt <= 10000 && spd > 60 && vs < -150;
+        if (!isDescending) return false;
+    }
+
+    if (activeFlightChips.has("climb")) {
+        const isClimbing = alt > 200 && alt <= 18000 && spd > 80 && vs > 300;
+        if (!isClimbing) return false;
+    }
+
+    if (activeFlightChips.has("cruise") && alt < 28000) return false;
+
+    if (activeFlightChips.has("has_plan")) {
+        const orig = (f.originAirport || "").toUpperCase();
+        const dest = (f.destinationAirport || "").toUpperCase();
+        const hasWp = Array.isArray(f.waypoints) && f.waypoints.length > 0;
+        const hasRoute = (orig && orig !== "N/A" && orig !== "LOADING") || (dest && dest !== "N/A" && dest !== "LOADING");
+        if (!hasWp && !hasRoute) return false;
+    }
+
+    if (activeFlightChips.has("has_va")) {
+        const vo = (f.virtualOrganization || "").trim().toLowerCase();
+        if (!vo || vo === "-" || vo === "unknown" || vo === "none") return false;
+    }
+
+    return true;
 }
 
 // =========================================================
@@ -255,7 +334,7 @@ async function getValidUserAccessToken() {
 }
 
 // =========================================================
-// LIVE ORGANIZATIONS (FILO, HANGAR, ÜYELER, SEFER TAKVİMİ)
+// LIVE ORGANIZATIONS
 // =========================================================
 async function loadLiveOrganizations(forceSync = false) {
     const area = document.getElementById("orgs-content-area");
@@ -267,7 +346,6 @@ async function loadLiveOrganizations(forceSync = false) {
         return;
     }
 
-    // 5/min rate-limit koruması (Client-side cooldown + LocalStorage cache)
     const cachedOrgs = getCache(CACHE_KEYS.ORGS, 90 * 1000);
     if (!forceSync && cachedOrgs && cachedOrgs.data) {
         renderLiveOrganizations(cachedOrgs.data);
@@ -294,7 +372,7 @@ async function loadLiveOrganizations(forceSync = false) {
         const data = await res.json();
 
         if (!res.ok) {
-            if (area) area.innerHTML = `<div class="empty-cell" style="color:#FF3366;">${data.error || "Unable to load organizations."}</div>`;
+            if (area) area.innerHTML = `<div class="empty-cell" style="color:#FF4D6D;">${data.error || "Unable to load organizations."}</div>`;
             return;
         }
 
@@ -303,7 +381,7 @@ async function loadLiveOrganizations(forceSync = false) {
         renderLiveOrganizations(orgs);
         if (forceSync) showToast("Live Organizations synced!");
     } catch (e) {
-        if (area) area.innerHTML = `<div class="empty-cell" style="color:#FF3366;">Network error while syncing Live Organizations.</div>`;
+        if (area) area.innerHTML = `<div class="empty-cell" style="color:#FF4D6D;">Network error while syncing Live Organizations.</div>`;
     }
 }
 
@@ -345,7 +423,6 @@ function renderLiveOrganizations(orgs) {
         const membersList = Array.isArray(org.members) ? org.members : [];
         const schedulesList = Array.isArray(org.schedules) ? org.schedules : [];
 
-        // Filo uçaklarını hangarda vs aktif slotta ve canlı uçuşta mı kontrol et
         const acHtml = aircraftList.length > 0 ? `<div class="fleet-grid">${aircraftList.map(ac => {
             const isHangared = ac.isFleetActiveSlot === false || ac.visibility === 0;
             const liveMatch = flightsData.find(f =>
@@ -366,13 +443,12 @@ function renderLiveOrganizations(orgs) {
                         <strong style="color:var(--neon-cyan); font-size:14px;">${ac.registration || "NO-REG"}</strong>
                         ${statusBadge}
                     </div>
-                    <div style="font-size:12px; color:#ddd;">${ac.modelName || "Aircraft"}</div>
+                    <div style="font-size:12px; color:#e2e8f0;">${ac.modelName || "Aircraft"}</div>
                     <div style="font-size:10px; color:var(--text-muted); margin-top:4px;">Fleet Rank #${ac.fleetRank || "-"} • Priority ${ac.fleetPriority || 0}</div>
                 </div>
             `;
         }).join("")}</div>` : `<div class="empty-cell">No aircraft registered in this organization.</div>`;
 
-        // Sefer Takvimi (Schedules)
         const schedHtml = schedulesList.length > 0 ? schedulesList.map(sch => {
             const assignedAc = aircraftList.find(a => a.id === sch.aircraftId);
             const regText = assignedAc ? `${assignedAc.registration} (${assignedAc.modelName})` : "Assigned Fleet Aircraft";
@@ -382,18 +458,17 @@ function renderLiveOrganizations(orgs) {
                     <div>
                         <strong style="color:var(--neon-cyan); font-size:14px;">${sch.callsign || "SCHEDULED"}</strong>
                         <span style="font-size:11px; color:var(--text-muted); margin-left:8px;">Seq #${sch.sequence || 1}</span>
-                        <div style="font-size:12px; color:#ccc; margin-top:3px;">${regText}</div>
+                        <div style="font-size:12px; color:#cbd5e1; margin-top:3px;">${regText}</div>
                     </div>
                     <button class="icon-btn" style="font-size:11px; padding:6px 12px;" onclick="dispatchOrgScheduleToSimbrief('${sch.callsign || ""}', '${modelForSb}')">Dispatch SimBrief</button>
                 </div>
             `;
         }).join("") : `<div class="empty-cell">No open schedules currently active.</div>`;
 
-        // Üyeler & Aktif Liftler
         const memHtml = membersList.length > 0 ? membersList.map(m => `
             <div style="display:flex; justify-content:space-between; align-items:center; padding:8px 10px; border-bottom:1px solid rgba(255,255,255,0.06);">
                 <div>
-                    <strong style="color:#fff;">${m.username || "Pilot"}</strong>
+                    <strong style="color:#ffffff;">${m.username || "Pilot"}</strong>
                     <span style="font-size:11px; color:var(--neon-pink); margin-left:8px;">${roleNames[m.role] || "Member"}</span>
                 </div>
                 <span style="font-size:11px; color:var(--neon-cyan); font-weight:bold;">${m.activeLifts || 0} Active Lifts</span>
@@ -425,7 +500,7 @@ function renderLiveOrganizations(orgs) {
 }
 
 // =========================================================
-// CACHE TIMER & MAIN FLIGHT FETCH
+// CACHE TIMER & MAIN FLIGHT FETCH (20s TELEMETRY)
 // =========================================================
 function updateCacheTimerUI() {
     const timerEl = document.getElementById("cache-timer");
@@ -442,9 +517,7 @@ function updateCacheTimerUI() {
     }
 
     const remainingSec = Math.max(0, Math.ceil((CACHE_TTL_MS - (Date.now() - cached.timestamp)) / 1000));
-    const min = Math.floor(remainingSec / 60);
-    const sec = remainingSec % 60;
-    if (timerEl) timerEl.innerText = `• Cache ${min}:${sec < 10 ? "0" : ""}${sec}`;
+    if (timerEl) timerEl.innerText = `• Live ${remainingSec}s`;
 
     if (refreshBtn) {
         if (remainingSec === 0) {
@@ -463,10 +536,8 @@ function smartRefreshData() {
     const cached = getCache(CACHE_KEYS.MAIN);
     if (cached && cached.data) {
         const remainingSec = Math.ceil((CACHE_TTL_MS - (Date.now() - cached.timestamp)) / 1000);
-        const min = Math.floor(remainingSec / 60);
-        const sec = remainingSec % 60;
         applyFlightPayload(cached.data);
-        showToast(`Cache active — next live sync available in ${min}m ${sec}s`);
+        showToast(`Telemetry fresh — next sync in ${remainingSec}s`);
         return;
     }
     showToast("Syncing live flight data...");
@@ -487,7 +558,9 @@ async function fetchFlightData(forceRefresh = false) {
         const res = await fetch(API_URL);
         if (!res.ok) return;
         const data = await res.json();
-        setCache(CACHE_KEYS.MAIN, data);
+        if ((Array.isArray(data.result) && data.result.length > 0) || (Array.isArray(data.atc) && data.atc.length > 0)) {
+            setCache(CACHE_KEYS.MAIN, data);
+        }
         applyFlightPayload(data);
         updateCacheTimerUI();
     } catch (e) {
@@ -499,7 +572,7 @@ function applyFlightPayload(data) {
     if (Array.isArray(data.result)) flightsData = data.result;
     if (Array.isArray(data.atc)) atcData = data.atc;
 
-    const routeCache = getCache(CACHE_KEYS.ROUTES);
+    const routeCache = getCache(CACHE_KEYS.ROUTES, ROUTE_TTL_MS);
     const savedRoutes = (routeCache && routeCache.data) ? routeCache.data : {};
 
     flightsData.forEach(f => {
@@ -547,7 +620,7 @@ async function fetchSingleFlightPlan(flight) {
                 }
             }
 
-            const routeCache = getCache(CACHE_KEYS.ROUTES);
+            const routeCache = getCache(CACHE_KEYS.ROUTES, ROUTE_TTL_MS);
             const savedRoutes = (routeCache && routeCache.data) ? routeCache.data : {};
             savedRoutes[flight.flightId] = {
                 origin: flight.originAirport || "N/A",
@@ -567,7 +640,6 @@ async function fetchSingleFlightPlan(flight) {
     }
 }
 
-// Başlangıç
 updateOAuthUI();
 handleOAuthCallbackIfPresent();
 fetchFlightData(false);
@@ -575,7 +647,7 @@ setInterval(() => {
     if (!getCache(CACHE_KEYS.MAIN)) {
         fetchFlightData(true);
     }
-}, 15000);
+}, 5000);
 
 function updateAtcBadges() {
     const exp = atcData.filter(a => (a.serverName || "").toLowerCase().includes("expert")).length;
@@ -714,7 +786,9 @@ function renderActiveTab() {
 }
 
 function renderFlightsTable(serverFilter, searchTerm) {
-    let filtered = flightsData.filter(f => (f.serverName || "").toLowerCase().includes(serverFilter));
+    let filtered = flightsData.filter(f =>
+        (f.serverName || "").toLowerCase().includes(serverFilter) && matchesFlightChips(f)
+    );
     if (searchTerm) {
         filtered = filtered.filter(f =>
             (f.callsign || "").toLowerCase().includes(searchTerm) ||
@@ -741,13 +815,18 @@ function renderFlightsTable(serverFilter, searchTerm) {
     const tbody = document.getElementById("flights-tbody");
     if (!tbody) return;
     if (filtered.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="7" class="empty-cell">No flights found.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="7" class="empty-cell">No flights match current filters.</td></tr>`;
         return;
     }
 
     const slice = filtered.slice(0, visibleFlightLimit);
     const fragment = document.createDocumentFragment();
     slice.forEach(f => {
+        const vs = Number(f.verticalSpeed || 0);
+        const vsIndicator = vs > 300 ? `<span style="color:#00ff88; font-size:10px; margin-left:4px;">&#9650;</span>`
+                          : vs < -150 ? `<span style="color:var(--neon-pink); font-size:10px; margin-left:4px;">&#9660;</span>`
+                          : "";
+
         const tr = document.createElement("tr");
         tr.onclick = () => openPilotCard(f);
         tr.innerHTML = `
@@ -757,7 +836,7 @@ function renderFlightsTable(serverFilter, searchTerm) {
             <td>${f.liveryName || "-"}</td>
             <td><span style="background:rgba(255,255,255,0.08); padding:3px 8px; border-radius:12px; font-size:11px;">${f.virtualOrganization || "-"}</span></td>
             <td>${Math.round(f.speed || 0)} kts</td>
-            <td>${Math.round(f.altitude || 0)} ft</td>
+            <td>${Math.round(f.altitude || 0)} ft${vsIndicator}</td>
         `;
         fragment.appendChild(tr);
     });
@@ -773,7 +852,7 @@ function renderFlightsTable(serverFilter, searchTerm) {
 }
 
 // =========================================================
-// CANLI MEYDAN OPERASYON PANOSU (GO-AROUND, ARR/DEP, INCIDENTS)
+// LIVE TOWER OPS (GO-AROUND, ARRIVALS, DISRUPTIONS)
 // =========================================================
 const TELEMETRY_HISTORY_KEY = "orbitlive_telemetry_hist_v1";
 
@@ -870,7 +949,6 @@ function analyzeAirportOperations(icao, srv) {
         const climbedAfterLow = hist && hist.prevAlt > 150 && hist.prevAlt < 4200 && (alt - hist.prevAlt) >= 350 && vs > 450;
         const suddenClimbNearFinal = distNm !== null && distNm <= 14 && alt > 400 && alt < 4500 && vs > 650 && !isOrigMatch;
 
-        // 1. PAS GECME (GO-AROUND) TESPITI
         if ((isDestMatch || (distNm !== null && distNm <= 16)) && (climbedAfterLow || suddenClimbNearFinal)) {
             goArounds.push({
                 flight: f,
@@ -880,19 +958,16 @@ function analyzeAirportOperations(icao, srv) {
             return;
         }
 
-        // 2. YERDE PIST KUYRUGU / TAKSI
         if (distNm !== null && distNm <= 3.5 && alt < 600 && spd < 38) {
             groundQueueCount++;
             return;
         }
 
-        // 3. KALKISLAR (DEPARTURES)
         if (isOrigMatch && alt >= 400 && alt < 18000 && vs > 350) {
             departures.push({ flight: f, distNm });
             return;
         }
 
-        // 4. VARISLAR & AKSAKLIKLAR (ARRIVALS & DISRUPTIONS)
         if (isDestMatch || (distNm !== null && distNm <= 35 && vs < -200 && alt < 16000)) {
             if (distNm !== null && distNm <= 10 && alt < 4000 && spd > 215) {
                 disruptions.push({
@@ -940,9 +1015,9 @@ function renderAirportOpsHTML(icao, srv, uniqueKey) {
                 <div>
                     <span class="ops-badge-danger">GO-AROUND</span>
                     <strong style="color:#fff; margin-left:6px;">${g.flight.callsign}</strong>
-                    <span style="font-size:10px; color:#ddd;">(${g.flight.aircraftName || ""})</span>
+                    <span style="font-size:10px; color:#e2e8f0;">(${g.flight.aircraftName || ""})</span>
                 </div>
-                <span style="font-size:10px; color:#ff9ebb;">${g.reason}</span>
+                <span style="font-size:10px; color:#ffb3c6;">${g.reason}</span>
             </div>
         `).join("")
         : `<div class="ops-empty-line">No missed approaches reported</div>`;
@@ -983,7 +1058,7 @@ function renderAirportOpsHTML(icao, srv, uniqueKey) {
         ? ops.departures.slice(0, 6).map(d => `
             <div class="ops-traffic-row" onclick="openFlightById('${d.flight.flightId}')">
                 <div>
-                    <strong style="color:#fff;">${d.flight.callsign}</strong>
+                    <strong style="color:#ffffff;">${d.flight.callsign}</strong>
                     <span style="font-size:10px; color:var(--text-muted); margin-left:5px;">${d.flight.aircraftName || ""}</span>
                 </div>
                 <div style="font-size:11px; color:var(--neon-cyan);">
@@ -1048,7 +1123,7 @@ async function hydrateNearbyFlightPlansForAirport(icao, srv, uniqueKey) {
         const updates = await res.json();
         if (!Array.isArray(updates)) return;
 
-        const routeCache = getCache(CACHE_KEYS.ROUTES);
+        const routeCache = getCache(CACHE_KEYS.ROUTES, ROUTE_TTL_MS);
         const savedRoutes = (routeCache && routeCache.data) ? routeCache.data : {};
 
         updates.forEach(u => {
@@ -1129,8 +1204,8 @@ function renderAtcTables(searchTerm) {
                         <div id="acc-${uniqueKey}" class="atc-facilities" style="display:none;">
                             <div id="ops-${uniqueKey}">${renderAirportOpsHTML(apt, srv, uniqueKey)}</div>
                             <div style="margin:8px 0;">
-                                <button id="btn-atis-${uniqueKey}" class="glass-submit-btn" style="padding:7px 12px; font-size:11px; width:100%; background:rgba(0,245,212,0.1); color:var(--neon-cyan); border:1px solid rgba(0,245,212,0.3);" onclick="loadAtisMetar('${sId}', '${apt}', '${uniqueKey}')">Fetch ATIS &amp; Real METAR</button>
-                                <div id="info-${uniqueKey}" style="margin-top:8px; font-size:11px; color:#ccc; background:rgba(0,0,0,0.5); padding:10px; border-radius:6px; display:none; line-height:1.5;"></div>
+                                <button id="btn-atis-${uniqueKey}" class="glass-submit-btn" style="padding:7px 12px; font-size:11px; width:100%;" onclick="loadAtisMetar('${sId}', '${apt}', '${uniqueKey}')">Fetch ATIS &amp; Real METAR</button>
+                                <div id="info-${uniqueKey}" style="margin-top:8px; font-size:11px; color:#e2e8f0; background:rgba(0,0,0,0.55); padding:10px; border-radius:6px; display:none; line-height:1.5;"></div>
                             </div>
                 `;
 
@@ -1285,7 +1360,7 @@ async function generateFlightBriefing() {
         : `Approve &amp; Open in SimBrief`;
 
     resultsDiv.innerHTML = `
-        <div style="background:rgba(255,255,255,0.03); border:1px solid rgba(0,245,212,0.3); padding:22px; border-radius:12px;">
+        <div style="background:rgba(255,255,255,0.03); border:1px solid var(--neon-cyan); padding:22px; border-radius:12px;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:15px; border-bottom:1px solid rgba(255,255,255,0.1); padding-bottom:10px; flex-wrap:wrap; gap:10px;">
                 <div>
                     <span style="font-size:11px; color:var(--neon-pink); font-weight:bold; text-transform:uppercase;">AI Dispatch Result</span>
@@ -1293,23 +1368,23 @@ async function generateFlightBriefing() {
                 </div>
                 <div style="text-align:right;">
                     <span style="font-size:11px; color:var(--text-muted);">Assigned Aircraft</span><br>
-                    <strong style="color:#fff; font-size:13px;">${myAircraft} (${acIcao})</strong>
+                    <strong style="color:#ffffff; font-size:13px;">${myAircraft} (${acIcao})</strong>
                 </div>
             </div>
 
-            <div style="margin-bottom:15px; background:rgba(0,0,0,0.4); padding:12px; border-radius:8px; border:1px solid rgba(255,255,255,0.05);">
+            <div style="margin-bottom:15px; background:rgba(0,0,0,0.45); padding:12px; border-radius:8px; border:1px solid rgba(255,255,255,0.06);">
                 <span style="font-size:11px; color:var(--text-muted);">Suggested Flight Plan &amp; Waypoints</span>
                 <div style="font-family:monospace; font-size:13px; color:var(--neon-cyan); margin-top:5px;">${dep} ${cleanRoute} ${arr} (FL360)</div>
             </div>
 
             <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap:12px;">
-                <div style="background:rgba(0,0,0,0.4); padding:10px; border-radius:6px; border-left:3px solid #00FF00;">
+                <div style="background:rgba(0,0,0,0.45); padding:10px; border-radius:6px; border-left:3px solid #00FF00;">
                     <span style="font-size:10px; color:var(--text-muted);">DEPARTURE METAR (${dep})</span>
-                    <div style="font-family:monospace; font-size:11px; color:#ccc; margin-top:4px; word-break:break-all;">${depMetar}</div>
+                    <div style="font-family:monospace; font-size:11px; color:#e2e8f0; margin-top:4px; word-break:break-all;">${depMetar}</div>
                 </div>
-                <div style="background:rgba(0,0,0,0.4); padding:10px; border-radius:6px; border-left:3px solid var(--neon-pink);">
+                <div style="background:rgba(0,0,0,0.45); padding:10px; border-radius:6px; border-left:3px solid var(--neon-pink);">
                     <span style="font-size:10px; color:var(--text-muted);">ARRIVAL METAR (${arr})</span>
-                    <div style="font-family:monospace; font-size:11px; color:#ccc; margin-top:4px; word-break:break-all;">${arrMetar}</div>
+                    <div style="font-family:monospace; font-size:11px; color:#e2e8f0; margin-top:4px; word-break:break-all;">${arrMetar}</div>
                 </div>
             </div>
 
@@ -1494,10 +1569,10 @@ function openVADetails(entry) {
     const listDiv = document.getElementById("va-pilots-list");
     if (entry.flightsList && entry.flightsList.length > 0) {
         listDiv.innerHTML = entry.flightsList.slice(0, 60).map(f => `
-            <div style="background:rgba(0,0,0,0.4); padding:10px; border-radius:6px; border:1px solid rgba(255,255,255,0.08); display:flex; justify-content:space-between; align-items:center;">
+            <div style="background:rgba(0,0,0,0.45); padding:10px; border-radius:6px; border:1px solid rgba(255,255,255,0.08); display:flex; justify-content:space-between; align-items:center;">
                 <div>
                     <strong style="color:var(--neon-cyan);">${f.callsign}</strong><br>
-                    <span style="font-size:11px; color:#aaa;">${f.username || "Pilot"} • ${f.aircraftName || ""}</span>
+                    <span style="font-size:11px; color:#cbd5e1;">${f.username || "Pilot"} • ${f.aircraftName || ""}</span>
                 </div>
                 <div style="text-align:right; font-size:11px; color:#00FF00;">
                     ${Math.round(f.altitude || 0)} ft • ${Math.round(f.speed || 0)} kts
@@ -1514,7 +1589,7 @@ function openVADetails(entry) {
 function downloadVACard() {
     const card = document.getElementById("va-card-export");
     const vaName = document.getElementById("va-panel-title").innerText.replace(/[^a-zA-Z0-9]/g, "_");
-    html2canvas(card, { backgroundColor: null, scale: 2 }).then(canvas => {
+    html2canvas(card, { backgroundColor: null, scale: 2, useCORS: true }).then(canvas => {
         const link = document.createElement("a");
         link.download = `OrbitLive_VA_${vaName}.png`;
         link.href = canvas.toDataURL("image/png");
@@ -1529,6 +1604,7 @@ function openPanel(panelId) {
 }
 
 function closeSidePanels() {
+    closeMap();
     document.querySelectorAll(".side-panel").forEach(p => p.classList.remove("active"));
     document.getElementById("panel-overlay").classList.remove("active");
 }
@@ -1549,6 +1625,7 @@ function updatePilotCardRouteUI(f) {
 }
 
 function openPilotCard(f) {
+    closeMap();
     currentSelectedFlight = f;
     document.getElementById("pc-callsign").innerText = f.callsign || "Unknown";
     document.getElementById("pc-va").innerText = f.virtualOrganization || "-";
@@ -1593,12 +1670,12 @@ function showFlightOnMap() {
     const lon = parseFloat(currentSelectedFlight.longitude);
 
     if (isNaN(lat) || isNaN(lon)) {
-        alert("Flight coordinates are currently unavailable from the server.");
+        showToast("Flight coordinates unavailable.");
         return;
     }
 
     if (typeof L === "undefined") {
-        alert("Map library could not be loaded.");
+        showToast("Map library could not be loaded.");
         return;
     }
 
@@ -1647,11 +1724,11 @@ function showFlightOnMap() {
     const callsign = currentSelectedFlight.callsign || "AIRCRAFT";
 
     const planeHtml = `
-        <div class="plane-marker-wrap">
+        <div class="plane-marker-wrap" style="text-align:center;">
             <svg width="28" height="28" viewBox="0 0 24 24" style="transform: rotate(${heading}deg); filter: drop-shadow(0 0 6px rgba(0,245,212,0.85));">
                 <path fill="#00F5D4" d="M21 16v-2l-8-5V3.5c0-.83-.67-1.5-1.5-1.5S10 2.67 10 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/>
             </svg>
-            <div class="plane-callsign-tag">${callsign}</div>
+            <div style="background:rgba(7,10,17,0.85); color:#00F5D4; font-size:10px; font-weight:800; padding:1px 5px; border-radius:4px; border:1px solid #00F5D4;">${callsign}</div>
         </div>
     `;
 
@@ -1663,17 +1740,17 @@ function showFlightOnMap() {
     });
 
     const popupHtml = `
-        <div style="min-width:170px;">
-            <div style="font-weight:900; font-size:14px; color:#00F5D4; border-bottom:1px solid rgba(255,255,255,0.12); padding-bottom:4px; margin-bottom:6px;">
+        <div style="min-width:170px; color:#0f172a;">
+            <div style="font-weight:900; font-size:14px; border-bottom:1px solid #cbd5e1; padding-bottom:4px; margin-bottom:6px;">
                 ${callsign}
             </div>
-            <div><span style="color:#8B949E;">Pilot:</span> <strong>${currentSelectedFlight.username || "Unknown"}</strong></div>
-            <div><span style="color:#8B949E;">Aircraft:</span> <strong>${currentSelectedFlight.aircraftName || "-"}</strong></div>
-            <div><span style="color:#8B949E;">Route:</span> <strong style="color:#00F5D4;">${orig} &#8594; ${dest}</strong></div>
-            <div><span style="color:#8B949E;">Altitude:</span> <strong>${Math.round(currentSelectedFlight.altitude || 0)} ft</strong></div>
-            <div><span style="color:#8B949E;">Speed:</span> <strong>${Math.round(currentSelectedFlight.speed || 0)} kts</strong></div>
-            <div><span style="color:#8B949E;">Heading:</span> <strong>${Math.round(heading)}°</strong></div>
-            <div><span style="color:#8B949E;">Dist to Dest:</span> <strong style="color:#FF007F;">${distText}</strong></div>
+            <div>Pilot: <strong>${currentSelectedFlight.username || "Unknown"}</strong></div>
+            <div>Aircraft: <strong>${currentSelectedFlight.aircraftName || "-"}</strong></div>
+            <div>Route: <strong>${orig} &#8594; ${dest}</strong></div>
+            <div>Altitude: <strong>${Math.round(currentSelectedFlight.altitude || 0)} ft</strong></div>
+            <div>Speed: <strong>${Math.round(currentSelectedFlight.speed || 0)} kts</strong></div>
+            <div>Heading: <strong>${Math.round(heading)}°</strong></div>
+            <div>Dist to Dest: <strong>${distText}</strong></div>
         </div>
     `;
 
@@ -1689,7 +1766,7 @@ function showFlightOnMap() {
             }
         });
         if (routePoints.length > 1) {
-            L.polyline(routePoints, { color: "#00F5D4", weight: 2, dashArray: "6, 6", opacity: 0.75 }).addTo(leafletMap);
+            L.polyline(routePoints, { color: "#00F5D4", weight: 2, dashArray: "6, 6", opacity: 0.85 }).addTo(leafletMap);
         }
     }
 
@@ -1702,7 +1779,8 @@ function showFlightOnMap() {
 }
 
 function closeMap() {
-    document.getElementById("flight-map-container").classList.add("hidden");
+    const el = document.getElementById("flight-map-container");
+    if (el) el.classList.add("hidden");
 }
 
 function toggleWaypoints() {
@@ -1745,7 +1823,7 @@ function updateCardBg() {
 function downloadPilotCard() {
     const card = document.getElementById("pilot-card-export");
     const cs = document.getElementById("pc-callsign").innerText;
-    html2canvas(card, { backgroundColor: null, scale: 2 }).then(canvas => {
+    html2canvas(card, { backgroundColor: null, scale: 2, useCORS: true }).then(canvas => {
         const link = document.createElement("a");
         link.download = `OrbitLive_${cs}.png`;
         link.href = canvas.toDataURL("image/png");
@@ -1807,7 +1885,7 @@ async function fetchProfileStats(username) {
     document.getElementById("prof-name").innerText = username;
     const logContainer = document.getElementById("prof-logbook");
     const cacheKey = CACHE_KEYS.PROFILE_PREFIX + username.toLowerCase();
-    const cachedProf = getCache(cacheKey);
+    const cachedProf = getCache(cacheKey, ROUTE_TTL_MS);
 
     if (cachedProf && cachedProf.data) {
         renderProfileData(cachedProf.data.statsData, cachedProf.data.careerData);
@@ -1830,7 +1908,7 @@ async function fetchProfileStats(username) {
         renderProfileData(dataStats, dataCareer);
     } catch (e) {
         document.getElementById("prof-va").innerText = "Error fetching stats.";
-        logContainer.innerHTML = "<div style='color:#FF3366; text-align:center;'>Database connection error.</div>";
+        logContainer.innerHTML = "<div style='color:#FF4D6D; text-align:center;'>Database connection error.</div>";
     }
 }
 
@@ -1852,7 +1930,7 @@ function renderProfileData(dataStats, dataCareer) {
         logContainer.innerHTML = dataCareer.result.map(log => `
             <div style="background:rgba(255,255,255,0.05); padding:10px; margin-bottom:8px; border-left:3px solid var(--neon-cyan); border-radius:4px;">
                 <div style="font-weight:bold; color:var(--neon-cyan); margin-bottom:4px; font-size:14px;">${log.origin} &#8594; ${log.destination}</div>
-                <div style="color:#aaa; display:flex; justify-content:space-between;">
+                <div style="color:#cbd5e1; display:flex; justify-content:space-between;">
                     <span>${log.aircraft}</span>
                     <span style="color:var(--neon-pink); font-weight:bold;">${log.callsign}</span>
                 </div>
@@ -1917,3 +1995,112 @@ async function logFlightToSupabase(f) {
         console.error("PIREP Error:", e);
     }
 }
+
+// =========================================================
+// APPEARANCE STUDIO (CONTRAST-SAFE RGB & ATMOSPHERE)
+// =========================================================
+let atmoAnimId = null;
+let atmoParticles = [];
+let currentAtmoMode = "none";
+
+function setOrbitTheme(themeName) {
+    const valid = ["rgb", "crimson", "christmas", "aurora"];
+    document.body.classList.remove("theme-rgb", "theme-crimson", "theme-christmas", "theme-aurora");
+    if (valid.includes(themeName)) {
+        document.body.classList.add(`theme-${themeName}`);
+    } else {
+        themeName = "default";
+    }
+    localStorage.setItem("orbitlive_theme", themeName);
+
+    document.querySelectorAll(".theme-btn[data-theme]").forEach(btn => {
+        btn.classList.toggle("active", btn.getAttribute("data-theme") === themeName);
+    });
+
+    if (themeName === "christmas" && currentAtmoMode === "none") {
+        setAtmosphereEffect("snow");
+    }
+}
+
+function setAtmosphereEffect(mode) {
+    const canvas = document.getElementById("atmosphere-canvas");
+    currentAtmoMode = ["snow", "stars"].includes(mode) ? mode : "none";
+    localStorage.setItem("orbitlive_atmo", currentAtmoMode);
+
+    document.querySelectorAll(".atmo-btn[data-atmo]").forEach(btn => {
+        btn.classList.toggle("active", btn.getAttribute("data-atmo") === currentAtmoMode);
+    });
+
+    if (!canvas) return;
+
+    if (atmoAnimId) {
+        cancelAnimationFrame(atmoAnimId);
+        atmoAnimId = null;
+    }
+
+    if (currentAtmoMode === "none") {
+        canvas.classList.add("hidden");
+        return;
+    }
+
+    canvas.classList.remove("hidden");
+    const ctx = canvas.getContext("2d");
+
+    const resizeCanvas = () => {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+    };
+    resizeCanvas();
+    window.onresize = resizeCanvas;
+
+    const count = window.innerWidth < 768 ? 45 : 85;
+    atmoParticles = Array.from({ length: count }, () => ({
+        x: Math.random() * canvas.width,
+        y: Math.random() * canvas.height,
+        r: currentAtmoMode === "snow" ? (Math.random() * 2.3 + 0.8) : (Math.random() * 1.4 + 0.4),
+        speedY: currentAtmoMode === "snow" ? (Math.random() * 1.1 + 0.35) : (Math.random() * 0.25 + 0.05),
+        driftX: currentAtmoMode === "snow" ? ((Math.random() - 0.5) * 0.45) : 0,
+        alpha: Math.random() * 0.55 + 0.25,
+        phase: Math.random() * Math.PI * 2
+    }));
+
+    const renderFrame = () => {
+        if (currentAtmoMode === "none") return;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        for (let i = 0; i < atmoParticles.length; i++) {
+            const p = atmoParticles[i];
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+
+            if (currentAtmoMode === "snow") {
+                ctx.fillStyle = `rgba(225, 245, 255, ${p.alpha})`;
+                ctx.fill();
+                p.y += p.speedY;
+                p.x += p.driftX + Math.sin(p.y * 0.015) * 0.22;
+            } else {
+                const twinkle = 0.35 + Math.abs(Math.sin(Date.now() * 0.002 + p.phase)) * 0.65;
+                ctx.fillStyle = `rgba(200, 235, 255, ${p.alpha * twinkle})`;
+                ctx.fill();
+                p.y += p.speedY;
+            }
+
+            if (p.y > canvas.height + 5) {
+                p.y = -5;
+                p.x = Math.random() * canvas.width;
+            }
+            if (p.x > canvas.width) p.x = 0;
+            if (p.x < 0) p.x = canvas.width;
+        }
+        atmoAnimId = requestAnimationFrame(renderFrame);
+    };
+
+    renderFrame();
+}
+
+(function initSavedAppearance() {
+    const savedTheme = localStorage.getItem("orbitlive_theme") || "default";
+    const savedAtmo = localStorage.getItem("orbitlive_atmo") || "none";
+    setOrbitTheme(savedTheme);
+    if (savedAtmo !== "none") setAtmosphereEffect(savedAtmo);
+})();
