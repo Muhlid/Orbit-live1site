@@ -37,6 +37,8 @@ let currentGeneratedPlan = null;
 let visibleFlightLimit = 100;
 let lastOrgFetchAt = 0;
 let activeFlightChips = new Set(["all"]);
+let openAtcAccordions = new Set();
+let isFetchingFlights = false;
 
 function showToast(msg) {
     const el = document.getElementById("toast-banner");
@@ -56,17 +58,17 @@ function calculateDistanceNM(lat1, lon1, lat2, lon2) {
     return Math.round(R_NM * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))));
 }
 
-function getCache(key, customTtl = CACHE_TTL_MS) {
+function getCache(key, customTtl = CACHE_TTL_MS, allowExpired = false) {
     try {
         const raw = localStorage.getItem(key);
         if (!raw) return null;
         const parsed = JSON.parse(raw);
         if (!parsed || !parsed.timestamp) return null;
-        if (Date.now() - parsed.timestamp > customTtl) {
-            localStorage.removeItem(key);
+        const isExpired = (Date.now() - parsed.timestamp) > customTtl;
+        if (isExpired && !allowExpired) {
             return null;
         }
-        return parsed;
+        return { ...parsed, isExpired };
     } catch (e) {
         return null;
     }
@@ -346,7 +348,7 @@ async function loadLiveOrganizations(forceSync = false) {
         return;
     }
 
-    const cachedOrgs = getCache(CACHE_KEYS.ORGS, 90 * 1000);
+    const cachedOrgs = getCache(CACHE_KEYS.ORGS, 90 * 1000, false);
     if (!forceSync && cachedOrgs && cachedOrgs.data) {
         renderLiveOrganizations(cachedOrgs.data);
         return;
@@ -505,7 +507,7 @@ function renderLiveOrganizations(orgs) {
 function updateCacheTimerUI() {
     const timerEl = document.getElementById("cache-timer");
     const refreshBtn = document.getElementById("btn-smart-refresh");
-    const cached = getCache(CACHE_KEYS.MAIN);
+    const cached = getCache(CACHE_KEYS.MAIN, CACHE_TTL_MS, false);
 
     if (!cached) {
         if (timerEl) timerEl.innerText = "• Sync Ready";
@@ -533,7 +535,7 @@ function updateCacheTimerUI() {
 setInterval(updateCacheTimerUI, 1000);
 
 function smartRefreshData() {
-    const cached = getCache(CACHE_KEYS.MAIN);
+    const cached = getCache(CACHE_KEYS.MAIN, CACHE_TTL_MS, false);
     if (cached && cached.data) {
         const remainingSec = Math.ceil((CACHE_TTL_MS - (Date.now() - cached.timestamp)) / 1000);
         applyFlightPayload(cached.data);
@@ -545,34 +547,49 @@ function smartRefreshData() {
 }
 
 async function fetchFlightData(forceRefresh = false) {
-    if (!forceRefresh) {
-        const cached = getCache(CACHE_KEYS.MAIN);
-        if (cached && cached.data) {
-            applyFlightPayload(cached.data);
-            updateCacheTimerUI();
-            return;
-        }
+    if (isFetchingFlights) return;
+
+    const cached = getCache(CACHE_KEYS.MAIN, CACHE_TTL_MS, true);
+    if (!forceRefresh && cached && !cached.isExpired && cached.data) {
+        applyFlightPayload(cached.data);
+        updateCacheTimerUI();
+        return;
     }
 
+    if (flightsData.length === 0 && cached && cached.data) {
+        applyFlightPayload(cached.data);
+    }
+
+    isFetchingFlights = true;
     try {
         const res = await fetch(API_URL);
         if (!res.ok) return;
         const data = await res.json();
-        if ((Array.isArray(data.result) && data.result.length > 0) || (Array.isArray(data.atc) && data.atc.length > 0)) {
+
+        const hasValidFlights = Array.isArray(data.result) && data.result.length > 0;
+        const hasValidAtc = Array.isArray(data.atc) && data.atc.length > 0;
+
+        if (hasValidFlights || hasValidAtc) {
             setCache(CACHE_KEYS.MAIN, data);
+            applyFlightPayload(data);
         }
-        applyFlightPayload(data);
         updateCacheTimerUI();
     } catch (e) {
         console.error("Fetch Error:", e);
+    } finally {
+        isFetchingFlights = false;
     }
 }
 
 function applyFlightPayload(data) {
-    if (Array.isArray(data.result)) flightsData = data.result;
-    if (Array.isArray(data.atc)) atcData = data.atc;
+    if (Array.isArray(data.result) && data.result.length > 0) {
+        flightsData = data.result;
+    }
+    if (Array.isArray(data.atc) && data.atc.length > 0) {
+        atcData = data.atc;
+    }
 
-    const routeCache = getCache(CACHE_KEYS.ROUTES, ROUTE_TTL_MS);
+    const routeCache = getCache(CACHE_KEYS.ROUTES, ROUTE_TTL_MS, false);
     const savedRoutes = (routeCache && routeCache.data) ? routeCache.data : {};
 
     flightsData.forEach(f => {
@@ -620,7 +637,7 @@ async function fetchSingleFlightPlan(flight) {
                 }
             }
 
-            const routeCache = getCache(CACHE_KEYS.ROUTES, ROUTE_TTL_MS);
+            const routeCache = getCache(CACHE_KEYS.ROUTES, ROUTE_TTL_MS, false);
             const savedRoutes = (routeCache && routeCache.data) ? routeCache.data : {};
             savedRoutes[flight.flightId] = {
                 origin: flight.originAirport || "N/A",
@@ -644,7 +661,7 @@ updateOAuthUI();
 handleOAuthCallbackIfPresent();
 fetchFlightData(false);
 setInterval(() => {
-    if (!getCache(CACHE_KEYS.MAIN)) {
+    if (!getCache(CACHE_KEYS.MAIN, CACHE_TTL_MS, false)) {
         fetchFlightData(true);
     }
 }, 5000);
@@ -1123,7 +1140,7 @@ async function hydrateNearbyFlightPlansForAirport(icao, srv, uniqueKey) {
         const updates = await res.json();
         if (!Array.isArray(updates)) return;
 
-        const routeCache = getCache(CACHE_KEYS.ROUTES, ROUTE_TTL_MS);
+        const routeCache = getCache(CACHE_KEYS.ROUTES, ROUTE_TTL_MS, false);
         const savedRoutes = (routeCache && routeCache.data) ? routeCache.data : {};
 
         updates.forEach(u => {
@@ -1190,6 +1207,7 @@ function renderAtcTables(searchTerm) {
             aptKeys.forEach(apt => {
                 const sId = airports[apt][0].sessionId;
                 const uniqueKey = `${srv}-${apt.replace(/[^a-zA-Z0-9]/g, "")}`;
+                const isOpen = openAtcAccordions.has(uniqueKey);
                 const opsPreview = analyzeAirportOperations(apt, srv);
                 const alertPill = opsPreview.goArounds.length > 0
                     ? `<span class="ops-badge-danger" style="margin-left:6px;">${opsPreview.goArounds.length} GO-AROUND</span>`
@@ -1198,10 +1216,10 @@ function renderAtcTables(searchTerm) {
                 html += `
                     <div class="atc-airport-card">
                         <div class="atc-airport-header" onclick="toggleAtcAccordion('${uniqueKey}', '${apt}', '${srv}')">
-                            <span>${apt} ${alertPill} &#9662;</span> 
+                            <span>${apt} ${alertPill} ${isOpen ? "&#9652;" : "&#9662;"}</span> 
                             <span style="font-size:11px; color:var(--text-muted); font-weight:normal;">${airports[apt].length} Freq</span>
                         </div>
-                        <div id="acc-${uniqueKey}" class="atc-facilities" style="display:none;">
+                        <div id="acc-${uniqueKey}" class="atc-facilities" style="display:${isOpen ? "flex" : "none"};">
                             <div id="ops-${uniqueKey}">${renderAirportOpsHTML(apt, srv, uniqueKey)}</div>
                             <div style="margin:8px 0;">
                                 <button id="btn-atis-${uniqueKey}" class="glass-submit-btn" style="padding:7px 12px; font-size:11px; width:100%;" onclick="loadAtisMetar('${sId}', '${apt}', '${uniqueKey}')">Fetch ATIS &amp; Real METAR</button>
@@ -1227,10 +1245,17 @@ function renderAtcTables(searchTerm) {
 function toggleAtcAccordion(uniqueKey, icao, srv) {
     const el = document.getElementById(`acc-${uniqueKey}`);
     if (!el) return;
-    const opening = el.style.display === "none";
-    el.style.display = opening ? "flex" : "none";
-    if (opening && icao && srv) {
-        hydrateNearbyFlightPlansForAirport(icao, srv, uniqueKey);
+    const isCurrentlyOpen = openAtcAccordions.has(uniqueKey);
+
+    if (isCurrentlyOpen) {
+        openAtcAccordions.delete(uniqueKey);
+        el.style.display = "none";
+    } else {
+        openAtcAccordions.add(uniqueKey);
+        el.style.display = "flex";
+        if (icao && srv) {
+            hydrateNearbyFlightPlansForAirport(icao, srv, uniqueKey);
+        }
     }
 }
 
@@ -1885,7 +1910,7 @@ async function fetchProfileStats(username) {
     document.getElementById("prof-name").innerText = username;
     const logContainer = document.getElementById("prof-logbook");
     const cacheKey = CACHE_KEYS.PROFILE_PREFIX + username.toLowerCase();
-    const cachedProf = getCache(cacheKey, ROUTE_TTL_MS);
+    const cachedProf = getCache(cacheKey, ROUTE_TTL_MS, false);
 
     if (cachedProf && cachedProf.data) {
         renderProfileData(cachedProf.data.statsData, cachedProf.data.careerData);
