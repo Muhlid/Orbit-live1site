@@ -1177,3 +1177,190 @@ tbody tr:hover {
     color: var(--text-muted);
     padding: 3px 2px;
 }
+/* =========================================================
+   MOBILE RESPONSIVE PATCH (ORBIT LIVE)
+   ========================================================= */
+html, body {
+    max-width: 100%;
+    overflow-x: hidden;
+}
+
+*, *::before, *::after {
+    box-sizing: border-box;
+}
+
+@media (max-width: 768px) {
+    /* 1. Ana Kapsayıcı ve Üst Bar */
+    .app-container, .main-layout, .content-wrapper {
+        width: 100% !important;
+        max-width: 100vw !important;
+        padding-left: 10px !important;
+        padding-right: 10px !important;
+        overflow-x: hidden;
+    }
+
+    header, .top-bar, .navbar {
+        flex-wrap: wrap !important;
+        gap: 8px !important;
+        padding: 10px !important;
+    }
+
+    /* 2. Sekmeler ve Filtre Çipleri (Yatay Kaydırılabilir Yapı) */
+    .tabs-nav, .tab-bar, #flight-filter-chips {
+        display: flex !important;
+        flex-wrap: nowrap !important;
+        overflow-x: auto !important;
+        -webkit-overflow-scrolling: touch;
+        gap: 6px !important;
+        padding-bottom: 6px;
+        scrollbar-width: none;
+    }
+
+    .tabs-nav::-webkit-scrollbar,
+    #flight-filter-chips::-webkit-scrollbar {
+        display: none;
+    }
+
+    .tab-btn, .filter-chip {
+        flex: 0 0 auto !important;
+        white-space: nowrap !important;
+        font-size: 12px !important;
+        padding: 6px 10px !important;
+    }
+
+    /* 3. Uçuş ve VA Tabloları (Taşma Önleyici) */
+    .table-container, .table-wrapper {
+        width: 100% !important;
+        overflow-x: auto !important;
+        -webkit-overflow-scrolling: touch;
+        display: block !important;
+    }
+
+    table {
+        min-width: 580px;
+        font-size: 12px !important;
+    }
+
+    th, td {
+        padding: 8px 6px !important;
+        white-space: nowrap;
+    }
+
+    /* 4. ATC Havalimanı Kartları ve Tower Ops Sıkışma Düzeltmesi */
+    .atc-grid, .atc-columns {
+        display: flex !important;
+        flex-direction: column !important;
+        gap: 14px !important;
+    }
+
+    .atc-airport-card, .atc-item {
+        width: 100% !important;
+        max-width: 100% !important;
+        overflow: hidden;
+    }
+
+    .atc-airport-header {
+        flex-wrap: wrap !important;
+        gap: 6px !important;
+        padding: 10px !important;
+        font-size: 13px !important;
+    }
+
+    .atc-airport-header > span:first-child {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px;
+        word-break: break-word;
+    }
+
+    .atc-facilities {
+        flex-direction: column !important;
+        padding: 8px !important;
+        gap: 8px !important;
+    }
+
+    .atc-fac-row {
+        flex-wrap: wrap !important;
+        justify-content: space-between !important;
+        gap: 6px !important;
+        font-size: 12px !important;
+    }
+
+    /* Tower Ops İç İçe Kutular */
+    .airport-ops-box {
+        padding: 8px !important;
+        width: 100% !important;
+    }
+
+    .ops-header-bar {
+        flex-wrap: wrap !important;
+        gap: 4px !important;
+        font-size: 11px !important;
+    }
+
+    .ops-split-grid {
+        display: grid !important;
+        grid-template-columns: 1fr !important;
+        gap: 8px !important;
+    }
+
+    .ops-alert-row, .ops-traffic-row {
+        flex-direction: column !important;
+        align-items: flex-start !important;
+        gap: 4px !important;
+        padding: 8px !important;
+    }
+
+    /* 5. Live Organizations & Filo Kartları */
+    .org-card-top {
+        flex-direction: column !important;
+        align-items: flex-start !important;
+        gap: 8px !important;
+    }
+
+    .org-sub-tabs {
+        display: flex !important;
+        flex-wrap: wrap !important;
+        gap: 6px !important;
+    }
+
+    .fleet-grid {
+        grid-template-columns: 1fr !important;
+        gap: 8px !important;
+    }
+
+    /* 6. AI Dispatch & SimBrief Butonları */
+    .planner-actions-row {
+        display: flex !important;
+        flex-direction: column !important;
+        gap: 8px !important;
+    }
+
+    .planner-actions-row button {
+        width: 100% !important;
+    }
+
+    /* 7. Pilot & VA Yan Panelleri (Side Panels) ve Harita */
+    .side-panel {
+        width: 100% !important;
+        max-width: 100vw !important;
+        right: -100% !important;
+        padding: 14px !important;
+    }
+
+    .side-panel.active {
+        right: 0 !important;
+    }
+
+    #flight-map-container {
+        width: 96vw !important;
+        left: 2vw !important;
+        right: 2vw !important;
+        height: 75vh !important;
+    }
+
+    #flight-map {
+        height: calc(75vh - 50px) !important;
+    }
+}
