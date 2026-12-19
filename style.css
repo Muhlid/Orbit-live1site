@@ -1,11 +1,42 @@
 :root {
     --bg-dark: #070a11;
-    --glass-bg: rgba(15, 22, 36, 0.78);
+    --glass-bg: rgba(15, 22, 36, 0.82);
     --glass-border: rgba(255, 255, 255, 0.09);
     --neon-cyan: #00f5d4;
     --neon-pink: #ff007f;
     --text-main: #f0f4f8;
-    --text-muted: #8b949e;
+    --text-muted: #9aa4b2;
+}
+
+/* Contrast-Locked 8-Stop RGB Spectrum (Lightness >= 64% so text never fades) */
+@keyframes orbitRgbSpectrum {
+    0%   { --neon-cyan: hsl(172, 95%, 64%); --neon-pink: hsl(330, 95%, 66%); }
+    14%  { --neon-cyan: hsl(198, 95%, 65%); --neon-pink: hsl(285, 92%, 68%); }
+    28%  { --neon-cyan: hsl(225, 95%, 68%); --neon-pink: hsl(350, 95%, 66%); }
+    42%  { --neon-cyan: hsl(275, 92%, 70%); --neon-pink: hsl(28,  96%, 64%); }
+    57%  { --neon-cyan: hsl(325, 95%, 67%); --neon-pink: hsl(52,  96%, 62%); }
+    71%  { --neon-cyan: hsl(15,  96%, 65%); --neon-pink: hsl(150, 90%, 62%); }
+    85%  { --neon-cyan: hsl(48,  96%, 62%); --neon-pink: hsl(188, 95%, 64%); }
+    100% { --neon-cyan: hsl(172, 95%, 64%); --neon-pink: hsl(330, 95%, 66%); }
+}
+
+body.theme-rgb {
+    animation: orbitRgbSpectrum 14s linear infinite;
+}
+
+body.theme-crimson {
+    --neon-cyan: #ff4d6d;
+    --neon-pink: #ffb703;
+}
+
+body.theme-christmas {
+    --neon-cyan: #64dfdf;
+    --neon-pink: #ff4d4d;
+}
+
+body.theme-aurora {
+    --neon-cyan: #48bfe3;
+    --neon-pink: #80ffdb;
 }
 
 * {
@@ -26,12 +57,21 @@ body {
     display: none !important;
 }
 
+.atmosphere-overlay {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    pointer-events: none;
+    z-index: 9998;
+}
+
 .toast-banner {
     position: fixed;
     top: 14px;
     left: 50%;
     transform: translateX(-50%);
-    background: rgba(0, 245, 212, 0.16);
+    background: rgba(10, 16, 28, 0.92);
     border: 1px solid var(--neon-cyan);
     color: #fff;
     padding: 10px 18px;
@@ -40,7 +80,7 @@ body {
     font-weight: 600;
     z-index: 9999;
     backdrop-filter: blur(12px);
-    box-shadow: 0 8px 25px rgba(0, 0, 0, 0.5);
+    box-shadow: 0 8px 25px rgba(0, 0, 0, 0.55);
 }
 
 /* HEADER */
@@ -48,7 +88,7 @@ body {
     position: sticky;
     top: 0;
     z-index: 100;
-    background: rgba(8, 12, 22, 0.88);
+    background: rgba(8, 12, 22, 0.90);
     backdrop-filter: blur(16px);
     border-bottom: 1px solid var(--glass-border);
     padding: 14px 18px;
@@ -65,23 +105,23 @@ body {
     font-size: 22px;
     font-weight: 900;
     letter-spacing: -0.5px;
+    color: #ffffff;
 }
 
 .neon-text {
     color: var(--neon-cyan);
-    text-shadow: 0 0 14px rgba(0, 245, 212, 0.45);
 }
 
 .live-status-pill {
     display: flex;
     align-items: center;
     gap: 7px;
-    background: rgba(0, 245, 212, 0.08);
-    border: 1px solid rgba(0, 245, 212, 0.25);
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid var(--neon-cyan);
     padding: 5px 12px;
     border-radius: 999px;
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 700;
     color: var(--neon-cyan);
 }
 
@@ -111,11 +151,11 @@ body {
 
 .search-box input {
     width: 100%;
-    background: rgba(255, 255, 255, 0.05);
+    background: rgba(255, 255, 255, 0.06);
     border: 1px solid var(--glass-border);
     border-radius: 10px;
     padding: 9px 13px;
-    color: #fff;
+    color: #ffffff;
     font-size: 13px;
     outline: none;
 }
@@ -125,7 +165,7 @@ body {
 }
 
 .icon-btn {
-    background: rgba(255, 255, 255, 0.06);
+    background: rgba(255, 255, 255, 0.07);
     border: 1px solid var(--glass-border);
     color: var(--neon-cyan);
     border-radius: 10px;
@@ -139,16 +179,16 @@ body {
 
 .icon-btn:hover {
     border-color: var(--neon-cyan);
-    background: rgba(0, 245, 212, 0.12);
+    background: rgba(255, 255, 255, 0.12);
 }
 
 .profile-btn {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    background: rgba(255, 255, 255, 0.07);
+    background: rgba(255, 255, 255, 0.08);
     border: 1px solid var(--glass-border);
-    color: #fff;
+    color: #ffffff;
     padding: 9px 13px;
     border-radius: 10px;
     font-size: 12px;
@@ -175,9 +215,9 @@ body {
 }
 
 .tab-btn {
-    background: rgba(255, 255, 255, 0.04);
+    background: rgba(255, 255, 255, 0.05);
     border: 1px solid var(--glass-border);
-    color: var(--text-muted);
+    color: #cbd5e1;
     padding: 8px 13px;
     border-radius: 10px;
     font-size: 12px;
@@ -188,18 +228,53 @@ body {
 }
 
 .tab-btn.active {
-    background: rgba(0, 245, 212, 0.14);
+    background: rgba(255, 255, 255, 0.1);
     border-color: var(--neon-cyan);
     color: var(--neon-cyan);
 }
 
 .badge {
-    background: rgba(0, 245, 212, 0.18);
+    background: rgba(255, 255, 255, 0.08);
     color: var(--neon-cyan);
     padding: 2px 6px;
     border-radius: 6px;
     font-size: 10px;
     margin-left: 4px;
+}
+
+/* FILTER CHIPS */
+.filter-chips-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 14px;
+    align-items: center;
+}
+
+.filter-chip {
+    background: rgba(15, 22, 36, 0.85);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    color: #cbd5e1;
+    padding: 6px 13px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.3px;
+    cursor: pointer;
+    transition: all 0.18s ease;
+    white-space: nowrap;
+}
+
+.filter-chip:hover {
+    border-color: var(--neon-cyan);
+    color: #ffffff;
+}
+
+.filter-chip.active {
+    background: var(--neon-cyan);
+    border-color: var(--neon-cyan);
+    color: #05080f;
+    font-weight: 800;
 }
 
 /* MAIN LAYOUT */
@@ -270,11 +345,11 @@ body {
 
 .glass-select, .glass-input {
     width: 100%;
-    background: rgba(0, 0, 0, 0.45);
+    background: rgba(0, 0, 0, 0.5);
     border: 1px solid var(--glass-border);
     border-radius: 9px;
     padding: 9px 11px;
-    color: #fff;
+    color: #ffffff;
     font-size: 12px;
     margin-top: 10px;
     outline: none;
@@ -302,6 +377,7 @@ body {
     padding: 7px 0;
     border-bottom: 1px solid rgba(255, 255, 255, 0.05);
     font-size: 12px;
+    color: #f0f4f8;
 }
 
 .trend-list .val {
@@ -315,7 +391,7 @@ body {
 }
 
 .dep-tag {
-    background: rgba(0, 245, 212, 0.14);
+    background: rgba(255, 255, 255, 0.08);
     color: var(--neon-cyan);
     padding: 2px 6px;
     border-radius: 5px;
@@ -324,7 +400,7 @@ body {
 }
 
 .arr-tag {
-    background: rgba(255, 0, 127, 0.16);
+    background: rgba(255, 255, 255, 0.08);
     color: var(--neon-pink);
     padding: 2px 6px;
     border-radius: 5px;
@@ -363,8 +439,9 @@ th {
 
 td {
     padding: 12px 14px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
     white-space: nowrap;
+    color: #f0f4f8;
 }
 
 tbody tr {
@@ -373,7 +450,7 @@ tbody tr {
 }
 
 tbody tr:hover {
-    background: rgba(0, 245, 212, 0.06);
+    background: rgba(255, 255, 255, 0.05);
 }
 
 .empty-cell {
@@ -408,7 +485,7 @@ tbody tr:hover {
 }
 
 .atc-item, .atc-airport-card {
-    background: rgba(0, 0, 0, 0.35);
+    background: rgba(0, 0, 0, 0.4);
     border: 1px solid var(--glass-border);
     border-radius: 10px;
     padding: 10px 12px;
@@ -424,6 +501,7 @@ tbody tr:hover {
 .atc-airport-header {
     font-weight: 700;
     cursor: pointer;
+    color: #ffffff;
 }
 
 .atc-facilities {
@@ -439,7 +517,7 @@ tbody tr:hover {
     font-weight: 800;
     padding: 2px 7px;
     border-radius: 5px;
-    background: rgba(0, 245, 212, 0.16);
+    background: rgba(255, 255, 255, 0.09);
     color: var(--neon-cyan);
 }
 
@@ -456,16 +534,17 @@ tbody tr:hover {
 }
 
 .vo-rivalry-banner {
-    background: rgba(255, 0, 127, 0.14);
-    border: 1px solid rgba(255, 0, 127, 0.4);
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid var(--neon-pink);
     padding: 10px 14px;
     border-radius: 10px;
     font-size: 12px;
     margin-bottom: 14px;
+    color: #ffffff;
 }
 
 .hub-badge {
-    background: rgba(0, 245, 212, 0.15);
+    background: rgba(255, 255, 255, 0.09);
     color: var(--neon-cyan);
     font-size: 10px;
     padding: 2px 7px;
@@ -479,7 +558,7 @@ tbody tr:hover {
 
 .glass-submit-btn {
     width: 100%;
-    background: linear-gradient(135deg, rgba(0, 245, 212, 0.22), rgba(0, 187, 249, 0.22));
+    background: rgba(15, 22, 36, 0.9);
     border: 1px solid var(--neon-cyan);
     color: var(--neon-cyan);
     padding: 11px 16px;
@@ -520,18 +599,78 @@ tbody tr:hover {
 
 .btn-change-route {
     background: rgba(255, 255, 255, 0.08);
-    color: #fff;
+    color: #ffffff;
     border: 1px solid var(--glass-border);
     padding: 11px 14px;
     border-radius: 9px;
     cursor: pointer;
 }
 
+/* APPEARANCE STUDIO */
+.appearance-studio-box {
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--glass-border);
+    border-radius: 12px;
+    padding: 12px;
+    margin-bottom: 14px;
+}
+
+.studio-title {
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.8px;
+    color: var(--neon-cyan);
+    margin-bottom: 8px;
+}
+
+.theme-switcher-bar, .studio-sub-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.studio-sub-row {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.studio-sub-label {
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--text-muted);
+}
+
+.theme-btn, .atmo-btn {
+    background: rgba(0, 0, 0, 0.45);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    color: #e2e8f0;
+    padding: 5px 9px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: 0.18s;
+}
+
+.theme-btn:hover, .atmo-btn:hover {
+    border-color: var(--neon-cyan);
+    color: #ffffff;
+}
+
+.theme-btn.active, .atmo-btn.active {
+    background: var(--neon-cyan);
+    border-color: var(--neon-cyan);
+    color: #05080f;
+    font-weight: 800;
+}
+
 /* SIDE PANELS (PILOT, VA, PROFILE) */
 .overlay {
     position: fixed;
     inset: 0;
-    background: rgba(0, 0, 0, 0.68);
+    background: rgba(0, 0, 0, 0.72);
     backdrop-filter: blur(4px);
     opacity: 0;
     pointer-events: none;
@@ -573,7 +712,7 @@ tbody tr:hover {
 .close-btn {
     background: none;
     border: none;
-    color: #fff;
+    color: #ffffff;
     font-size: 26px;
     cursor: pointer;
 }
@@ -589,7 +728,7 @@ tbody tr:hover {
 
 .export-card {
     background: linear-gradient(135deg, #0a0e17, #1e1b4b);
-    border: 1px solid rgba(0, 245, 212, 0.35);
+    border: 1px solid var(--neon-cyan);
     border-radius: 16px;
     padding: 18px;
     margin-bottom: 12px;
@@ -608,8 +747,8 @@ tbody tr:hover {
 }
 
 .va-badge {
-    background: rgba(255, 0, 127, 0.2);
-    border: 1px solid rgba(255, 0, 127, 0.45);
+    background: rgba(0, 0, 0, 0.45);
+    border: 1px solid var(--neon-pink);
     color: var(--neon-pink);
     padding: 3px 9px;
     border-radius: 999px;
@@ -619,7 +758,7 @@ tbody tr:hover {
 
 .pc-pilot {
     font-size: 12px;
-    color: #cbd5e1;
+    color: #e2e8f0;
     margin: 6px 0 14px 0;
 }
 
@@ -630,8 +769,8 @@ tbody tr:hover {
 }
 
 .pc-box, .prof-stat, .stat-item {
-    background: rgba(0, 0, 0, 0.35);
-    border: 1px solid rgba(255, 255, 255, 0.07);
+    background: rgba(0, 0, 0, 0.42);
+    border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: 9px;
     padding: 9px 11px;
     display: flex;
@@ -650,15 +789,15 @@ tbody tr:hover {
 
 .pc-box strong, .prof-stat strong, .stat-item strong {
     font-size: 13px;
-    color: #fff;
+    color: #ffffff;
 }
 
 .pc-route {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    background: rgba(0, 245, 212, 0.08);
-    border: 1px solid rgba(0, 245, 212, 0.25);
+    background: rgba(0, 0, 0, 0.35);
+    border: 1px solid var(--neon-cyan);
     border-radius: 10px;
     padding: 10px 14px;
     margin-top: 10px;
@@ -677,9 +816,9 @@ tbody tr:hover {
 
 .wp-toggle {
     width: 100%;
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    color: #ccc;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    color: #e2e8f0;
     padding: 7px;
     border-radius: 8px;
     font-size: 11px;
@@ -706,11 +845,12 @@ tbody tr:hover {
 }
 
 .wp-item {
-    background: rgba(0, 0, 0, 0.45);
+    background: rgba(0, 0, 0, 0.5);
     padding: 3px 7px;
     border-radius: 5px;
     font-size: 10px;
     font-family: monospace;
+    color: #f0f4f8;
 }
 
 .pc-footer {
@@ -733,8 +873,9 @@ tbody tr:hover {
     justify-content: space-between;
     align-items: center;
     padding: 8px 12px;
-    background: rgba(0, 0, 0, 0.6);
+    background: rgba(0, 0, 0, 0.65);
     font-size: 12px;
+    color: #ffffff;
 }
 
 #flight-map {
@@ -755,17 +896,17 @@ tbody tr:hover {
 }
 
 .logout-btn {
-    border-color: #ff3366 !important;
-    color: #ff3366 !important;
+    border-color: #ff4d6d !important;
+    color: #ff4d6d !important;
     margin-top: 16px;
 }
 
-/* --- LIVE ORGANIZATIONS & OAUTH2 STYLES --- */
+/* LIVE ORGANIZATIONS & OAUTH2 */
 .v3-pill {
     font-size: 10px;
-    background: rgba(0, 245, 212, 0.15);
+    background: rgba(255, 255, 255, 0.08);
     color: var(--neon-cyan);
-    border: 1px solid rgba(0, 245, 212, 0.35);
+    border: 1px solid var(--neon-cyan);
     padding: 2px 7px;
     border-radius: 10px;
     vertical-align: middle;
@@ -788,8 +929,8 @@ tbody tr:hover {
 }
 
 .org-card {
-    background: rgba(0, 0, 0, 0.38);
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(0, 0, 0, 0.4);
+    border: 1px solid rgba(255, 255, 255, 0.09);
     border-radius: 14px;
     padding: 18px;
     margin-bottom: 18px;
@@ -806,9 +947,9 @@ tbody tr:hover {
 }
 
 .org-role-badge {
-    background: rgba(255, 0, 127, 0.18);
+    background: rgba(0, 0, 0, 0.45);
     color: var(--neon-pink);
-    border: 1px solid rgba(255, 0, 127, 0.4);
+    border: 1px solid var(--neon-pink);
     padding: 4px 10px;
     border-radius: 20px;
     font-size: 11px;
@@ -824,8 +965,8 @@ tbody tr:hover {
 
 .org-sub-btn {
     background: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    color: var(--text-muted);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    color: #cbd5e1;
     padding: 6px 12px;
     border-radius: 8px;
     font-size: 12px;
@@ -833,10 +974,10 @@ tbody tr:hover {
 }
 
 .org-sub-btn.active {
-    background: rgba(0, 245, 212, 0.14);
+    background: var(--neon-cyan);
     border-color: var(--neon-cyan);
-    color: var(--neon-cyan);
-    font-weight: 700;
+    color: #05080f;
+    font-weight: 800;
 }
 
 .fleet-grid {
@@ -847,7 +988,7 @@ tbody tr:hover {
 
 .fleet-item {
     background: rgba(255, 255, 255, 0.03);
-    border: 1px solid rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: 10px;
     padding: 12px;
 }
@@ -874,8 +1015,8 @@ tbody tr:hover {
 
 .fleet-status-airborne {
     color: var(--neon-cyan);
-    background: rgba(0, 245, 212, 0.15);
-    border: 1px solid rgba(0, 245, 212, 0.4);
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid var(--neon-cyan);
     padding: 2px 7px;
     border-radius: 6px;
     font-size: 10px;
@@ -883,8 +1024,8 @@ tbody tr:hover {
 }
 
 .oauth-box {
-    background: rgba(0, 245, 212, 0.05);
-    border: 1px solid rgba(0, 245, 212, 0.25);
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--neon-cyan);
     border-radius: 12px;
     padding: 14px;
     margin-bottom: 16px;
@@ -892,13 +1033,13 @@ tbody tr:hover {
 
 .oauth-desc {
     font-size: 12px;
-    color: #ccc;
+    color: #e2e8f0;
     margin: 0 0 10px 0;
     line-height: 1.4;
 }
 
 .oauth-login-btn {
-    background: linear-gradient(135deg, #00f5d4, #00bbf9) !important;
+    background: var(--neon-cyan) !important;
     color: #05080f !important;
     font-weight: 800 !important;
 }
@@ -919,16 +1060,17 @@ tbody tr:hover {
 .oauth-disconnect-btn {
     background: rgba(255, 51, 102, 0.15);
     border: 1px solid rgba(255, 51, 102, 0.4);
-    color: #ff3366;
+    color: #ff4d6d;
     padding: 4px 10px;
     border-radius: 6px;
     font-size: 11px;
     cursor: pointer;
 }
-/* --- LIVE TOWER OPS (GO-AROUND, ARRIVALS, DISRUPTIONS) --- */
+
+/* LIVE TOWER OPS */
 .airport-ops-box {
-    background: rgba(5, 10, 18, 0.72);
-    border: 1px solid rgba(0, 245, 212, 0.25);
+    background: rgba(5, 10, 18, 0.78);
+    border: 1px solid var(--neon-cyan);
     border-radius: 10px;
     padding: 11px;
     margin-bottom: 6px;
@@ -947,7 +1089,7 @@ tbody tr:hover {
 }
 
 .ops-live-pill {
-    background: rgba(0, 245, 212, 0.14);
+    background: rgba(255, 255, 255, 0.08);
     padding: 2px 8px;
     border-radius: 999px;
     font-size: 10px;
@@ -984,18 +1126,18 @@ tbody tr:hover {
 }
 
 .ops-alert-row.go-around {
-    background: rgba(255, 0, 85, 0.18);
-    border: 1px solid rgba(255, 0, 85, 0.45);
+    background: rgba(255, 0, 85, 0.22);
+    border: 1px solid rgba(255, 0, 85, 0.5);
 }
 
 .ops-alert-row.disruption {
-    background: rgba(255, 183, 3, 0.14);
-    border: 1px solid rgba(255, 183, 3, 0.35);
+    background: rgba(255, 183, 3, 0.16);
+    border: 1px solid rgba(255, 183, 3, 0.4);
 }
 
 .ops-traffic-row {
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid rgba(255, 255, 255, 0.06);
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.07);
 }
 
 .ops-traffic-row:hover, .ops-alert-row:hover {
@@ -1004,7 +1146,7 @@ tbody tr:hover {
 
 .ops-badge-danger {
     background: #ff0055;
-    color: #fff;
+    color: #ffffff;
     font-size: 9px;
     font-weight: 800;
     padding: 2px 6px;
@@ -1021,7 +1163,7 @@ tbody tr:hover {
 }
 
 .ops-wpt-tag {
-    background: rgba(0, 245, 212, 0.15);
+    background: rgba(255, 255, 255, 0.09);
     color: var(--neon-cyan);
     font-size: 9px;
     font-weight: 700;
