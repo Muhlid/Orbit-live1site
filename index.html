@@ -2,305 +2,312 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>OrbitLive - Flight Dashboard</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>OrbitLive | Infinite Flight Live Radar &amp; Analytics</title>
+    <link rel="stylesheet" href="style.css">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-    <link rel="stylesheet" href="style.css" />
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 </head>
 <body>
-    <header id="top-bar" class="glass-panel">
-        <div class="top-bar-left">
-            <div class="logo"><span class="text-orbit">Orbit</span><span class="text-live">Live</span></div>
-            <div class="live-status-pill" id="cache-status-pill" title="Cached to protect API limits">
-                <span class="live-dot"></span>
+    <div id="toast-banner" class="toast-banner hidden"></div>
+
+    <header class="glass-header">
+        <div class="header-top">
+            <div class="logo-area">
+                <h1>Orbit<span class="neon-text">Live</span></h1>
+            </div>
+            <div class="live-status-pill" title="4.5-min smart cache protects API limits">
+                <span class="pulse-dot"></span>
                 <span id="live-flight-count">0 Flights</span>
-                <span id="cache-timer" class="cache-timer-text"></span>
+                <span id="cache-timer" class="cache-timer-text">• Sync Ready</span>
             </div>
         </div>
 
-        <nav class="nav-tabs">
-            <button class="tab-btn active" onclick="switchTab('expert', this)">Expert <span id="badge-expert" class="atc-badge">0 ATC</span></button>
-            <button class="tab-btn" onclick="switchTab('training', this)">Training <span id="badge-training" class="atc-badge">0 ATC</span></button>
-            <button class="tab-btn" onclick="switchTab('casual', this)">Casual</button>
-            <button class="tab-btn" onclick="switchTab('atc', this)">ATC Directory</button>
-            <button class="tab-btn" onclick="switchTab('leaderboard', this)">VO Leaderboard</button>
-            <button class="tab-btn" onclick="switchTab('planner', this)">AI Planner</button>
-        </nav>
-
-        <div class="top-bar-actions">
-            <input type="text" id="globalSearch" class="search-input" placeholder="Search Callsign, Pilot or VA..." oninput="handleSearch()">
-            <button id="btn-smart-refresh" class="icon-btn refresh-locked" onclick="smartRefreshData()" title="Sync status">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
+        <div class="header-controls">
+            <div class="search-box">
+                <input type="text" id="globalSearch" placeholder="Search Callsign, Pilot or VA..." oninput="handleSearch()">
+            </div>
+            <button id="btn-smart-refresh" class="icon-btn refresh-ready" onclick="smartRefreshData()" title="Sync Live Data">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M23 4v6h-6"></path>
+                    <path d="M1 20v-6h6"></path>
+                    <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+                </svg>
             </button>
-            <button class="icon-btn" onclick="openProfilePanel()">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+            <button class="profile-btn" onclick="openProfilePanel()">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                    <circle cx="12" cy="7" r="4"></circle>
+                </svg>
                 <span>My Profile</span>
             </button>
         </div>
+
+        <nav class="tabs">
+            <button class="tab-btn active" onclick="switchTab('expert', this)">Expert <span id="badge-expert" class="badge">0 ATC</span></button>
+            <button class="tab-btn" onclick="switchTab('training', this)">Training <span id="badge-training" class="badge">0 ATC</span></button>
+            <button class="tab-btn" onclick="switchTab('casual', this)">Casual</button>
+            <button class="tab-btn" onclick="switchTab('atc', this)">ATC Directory</button>
+            <button class="tab-btn" onclick="switchTab('leaderboard', this)">VO Leaderboard</button>
+            <button class="tab-btn" onclick="switchTab('orgs', this)">Live Orgs</button>
+            <button class="tab-btn" onclick="switchTab('planner', this)">AI Planner</button>
+        </nav>
     </header>
 
-    <div id="toast-banner" class="toast-banner hidden"></div>
-
-    <div class="dashboard-layout">
-        <!-- COLLAPSIBLE MOBILE / STICKY DESKTOP SIDEBAR -->
-        <aside id="trends-sidebar" class="sidebar-widget">
-            <div class="widget-header-mobile" onclick="toggleMobileTrends()">
-                <h3 class="widget-title" style="margin:0; border:none; padding:0;">Live Trends</h3>
-                <span id="mobile-trends-summary" class="mobile-trends-summary">Tap to view</span>
-                <span id="mobile-trends-arrow" class="mobile-trends-arrow">&#9662;</span>
-            </div>
-
-            <div id="trends-body" class="trends-body">
-                <select id="trendServer" class="glass-select-input" onchange="updateTrendingWidget()">
-                    <option value="ALL">All Servers</option>
-                    <option value="expert">Expert Server</option>
-                    <option value="training">Training Server</option>
-                    <option value="casual">Casual Server</option>
-                </select>
-                
-                <div class="trend-section">
-                    <span class="trend-label">Top Aircraft</span>
-                    <ul id="trend-aircraft" class="trend-list"><li><span class="muted">Loading...</span></li></ul>
+    <main class="main-container">
+        <aside id="trends-sidebar" class="trends-sidebar">
+            <div class="glass-card trends-card">
+                <div class="trends-mobile-header" onclick="toggleMobileTrends()">
+                    <h3>LIVE TRENDS</h3>
+                    <div class="trends-mobile-meta">
+                        <span id="mobile-trends-summary" class="mobile-trends-summary">Tap to view</span>
+                        <span id="mobile-trends-arrow" class="mobile-trends-arrow">&#9662;</span>
+                    </div>
                 </div>
-                
-                <div class="trend-section" style="margin-top: 18px;">
-                    <span class="trend-label">Busiest Airports (DEP / ARR)</span>
-                    <ul id="trend-airports" class="trend-list"><li><span class="muted">Scanning airport traffic...</span></li></ul>
+
+                <div id="trends-body" class="trends-body">
+                    <select id="trendServer" class="glass-select" onchange="updateTrendingWidget()">
+                        <option value="ALL">All Servers</option>
+                        <option value="expert">Expert Server</option>
+                        <option value="training">Training Server</option>
+                        <option value="casual">Casual Server</option>
+                    </select>
+
+                    <div class="trend-group">
+                        <h4>TOP AIRCRAFT</h4>
+                        <ul id="trend-aircraft" class="trend-list"><li>Scanning...</li></ul>
+                    </div>
+
+                    <div class="trend-group">
+                        <h4>BUSIEST AIRPORTS (DEP / ARR)</h4>
+                        <ul id="trend-airports" class="trend-list"><li>Scanning...</li></ul>
+                    </div>
                 </div>
             </div>
         </aside>
 
-        <main class="main-container">
-            <!-- FLIGHTS TAB -->
-            <div id="tab-flights" class="tab-content active">
-                <div class="table-container">
-                    <table class="data-table">
+        <div class="content-area">
+            <section id="tab-flights" class="tab-content active">
+                <div class="table-wrapper glass-card">
+                    <table>
                         <thead>
                             <tr>
-                                <th onclick="setSort('callsign')">Callsign <span id="sort-callsign" class="sort-ind">⇅</span></th>
-                                <th onclick="setSort('username')">Pilot <span id="sort-username" class="sort-ind">⇅</span></th>
-                                <th onclick="setSort('aircraftName')">Aircraft <span id="sort-aircraftName" class="sort-ind">⇅</span></th>
-                                <th onclick="setSort('liveryName')">Livery <span id="sort-liveryName" class="sort-ind">⇅</span></th>
-                                <th onclick="setSort('virtualOrganization')">VA / VO <span id="sort-virtualOrganization" class="sort-ind">⇅</span></th>
-                                <th onclick="setSort('speed')">Speed <span id="sort-speed" class="sort-ind">⇅</span></th>
-                                <th onclick="setSort('altitude')">Altitude <span id="sort-altitude" class="sort-ind">⇅</span></th>
+                                <th onclick="setSort('callsign')">CALLSIGN <span id="sort-callsign" class="sort-ind">&#9650;</span></th>
+                                <th onclick="setSort('username')">PILOT <span id="sort-username" class="sort-ind">&#8645;</span></th>
+                                <th onclick="setSort('aircraftName')">AIRCRAFT <span id="sort-aircraftName" class="sort-ind">&#8645;</span></th>
+                                <th onclick="setSort('liveryName')">LIVERY <span id="sort-liveryName" class="sort-ind">&#8645;</span></th>
+                                <th onclick="setSort('virtualOrganization')">VA / ORG <span id="sort-virtualOrganization" class="sort-ind">&#8645;</span></th>
+                                <th onclick="setSort('speed')">SPEED <span id="sort-speed" class="sort-ind">&#8645;</span></th>
+                                <th onclick="setSort('altitude')">ALTITUDE <span id="sort-altitude" class="sort-ind">&#8645;</span></th>
                             </tr>
                         </thead>
                         <tbody id="flights-tbody">
-                            <tr><td colspan="7" class="empty-cell">Loading live flight data...</td></tr>
+                            <tr><td colspan="7" class="empty-cell">Loading live radar data...</td></tr>
                         </tbody>
                     </table>
                 </div>
-            </div>
+            </section>
 
-            <!-- ATC TAB -->
-            <div id="tab-atc" class="tab-content">
+            <section id="tab-atc" class="tab-content">
                 <div class="atc-grid">
-                    <div class="atc-column">
-                        <h3 class="atc-col-title" style="color:var(--server-expert);">Expert ATC</h3>
-                        <div id="atc-expert-list" class="atc-list-container"></div>
+                    <div class="glass-card atc-panel">
+                        <h3>Expert Server ATC</h3>
+                        <div id="atc-expert-list" class="atc-list"></div>
                     </div>
-                    <div class="atc-column">
-                        <h3 class="atc-col-title" style="color:var(--server-training);">Training ATC</h3>
-                        <div id="atc-training-list" class="atc-list-container"></div>
+                    <div class="glass-card atc-panel">
+                        <h3>Training Server ATC</h3>
+                        <div id="atc-training-list" class="atc-list"></div>
                     </div>
                 </div>
-            </div>
+            </section>
 
-            <!-- AI PLANNER TAB -->
-            <div id="tab-planner" class="tab-content">
-                <div class="table-container planner-box">
-                    <h2 style="color:var(--neon-cyan); margin-top:0; margin-bottom:10px;">AI Dispatch &amp; Route Planner</h2>
-                    <p style="color:var(--text-muted); font-size:14px; margin-bottom:25px;">Analyzing active ATC networks and live aviation weather to generate an optimal route.</p>
-                    
-                    <button class="glass-submit-btn planner-btn" onclick="generateFlightBriefing()">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="3 11 22 2 13 21 11 13 3 11"></polygon></svg>
-                        <span>Generate Smart Route</span>
-                    </button>
-                    
-                    <div id="planner-results" style="margin-top:30px; text-align:left;"></div>
+            <section id="tab-leaderboard" class="tab-content">
+                <div class="glass-card leaderboard-panel">
+                    <h3>Virtual Organization Live Leaderboard</h3>
+                    <p class="subtitle">Ranked by active pilots, flights &amp; live ATC airspace operations</p>
+                    <div id="vo-rivalry-banner" class="vo-rivalry-banner hidden"></div>
+                    <div class="table-wrapper">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>RANK</th>
+                                    <th>ORGANIZATION</th>
+                                    <th>FLIGHTS</th>
+                                    <th>PILOTS</th>
+                                    <th>ATC OPS</th>
+                                    <th>SCORE</th>
+                                </tr>
+                            </thead>
+                            <tbody id="vo-tbody"></tbody>
+                        </table>
+                    </div>
                 </div>
-            </div>
+            </section>
 
-            <!-- LEADERBOARD TAB -->
-            <div id="tab-leaderboard" class="tab-content">
-                <div class="table-container" style="max-width:920px; margin:0 auto; padding-top:20px;">
-                    <h2 style="text-align:center; color:var(--neon-cyan); margin:0 0 6px 0;">Top Virtual Organizations</h2>
-                    <p style="text-align:center; color:var(--text-muted); font-size:13px; margin:0 0 14px 0; padding:0 15px;">
-                        <strong>Formula:</strong> VO Score = (Active Flights × 2) + (Unique Pilots × 3) + (ATC Airport Ops × 5)
-                    </p>
-                    <div id="vo-rivalry-banner" class="rivalry-banner hidden"></div>
-                    <table class="data-table leaderboard-table">
-                        <thead>
-                            <tr>
-                                <th>Rank</th>
-                                <th>Organization (VO)</th>
-                                <th>Active Flights</th>
-                                <th>Unique Pilots</th>
-                                <th>ATC Ops</th>
-                                <th>VO Score</th>
-                            </tr>
-                        </thead>
-                        <tbody id="vo-tbody"></tbody>
-                    </table>
+            <!-- YENİ LIVE ORGANIZATIONS (v3 OAUTH2) SEKMESİ -->
+            <section id="tab-orgs" class="tab-content">
+                <div class="glass-card orgs-panel">
+                    <div class="orgs-header-row">
+                        <div>
+                            <h3>My Live Organizations <span class="v3-pill">API v3</span></h3>
+                            <p class="subtitle">Live fleet status, hangared aircraft, active schedules &amp; member lifts</p>
+                        </div>
+                        <button id="btn-sync-orgs" class="glass-submit-btn org-sync-btn" onclick="loadLiveOrganizations(true)">Sync Orgs</button>
+                    </div>
+                    <div id="orgs-content-area">
+                        <div class="empty-cell">Connect your Infinite Flight account in My Profile to view your Live Organizations.</div>
+                    </div>
                 </div>
-            </div>
-        </main>
-    </div>
+            </section>
 
-    <!-- PILOT CARD SIDE PANEL -->
+            <section id="tab-planner" class="tab-content">
+                <div class="glass-card planner-panel">
+                    <h3>AI Flight Dispatcher &amp; Live Weather</h3>
+                    <p class="subtitle">Generates smart routes based on active ATC coverage &amp; real-time METARs</p>
+                    <button class="glass-submit-btn" onclick="generateFlightBriefing()">Generate Smart Flight Plan</button>
+                    <div id="planner-results" class="planner-results"></div>
+                </div>
+            </section>
+        </div>
+    </main>
+
+    <div id="panel-overlay" class="overlay" onclick="closeSidePanels()"></div>
+
     <div id="pilot-side-panel" class="side-panel">
         <div class="panel-header">
-            <h2 style="margin:0; color:var(--neon-cyan);">Pilot Card</h2>
-            <button class="panel-close-btn" onclick="closeSidePanels()" aria-label="Close">&#x2715;</button>
+            <h2>Pilot Card</h2>
+            <button class="close-btn" onclick="closeSidePanels()">&times;</button>
         </div>
-        
+
         <div class="card-customizer">
-            <label style="font-size:12px; color:var(--text-muted);">Background Colors:</label>
-            <div style="display: flex; gap: 10px; margin-top: 5px; margin-bottom:15px;">
-                <input type="color" id="cardColor1" value="#0f0c29" onchange="updateCardBg()">
-                <input type="color" id="cardColor2" value="#302b63" onchange="updateCardBg()">
+            <label>Background Colors:</label>
+            <div class="color-pickers">
+                <input type="color" id="cardColor1" value="#0a0e17" onchange="updateCardBg()">
+                <input type="color" id="cardColor2" value="#1e1b4b" onchange="updateCardBg()">
             </div>
         </div>
 
-        <div id="pilot-card-export" class="pilot-card-export">
+        <div id="pilot-card-export" class="export-card">
             <div class="pc-header">
-                <div class="pc-callsign" id="pc-callsign">---</div>
-                <div class="pc-va" id="pc-va">---</div>
+                <h1 id="pc-callsign">CALLSIGN</h1>
+                <span id="pc-va" class="va-badge">INDEPENDENT</span>
             </div>
-            <div class="pc-user" id="pc-username">---</div>
-            <div class="pc-stats-grid">
-                <div class="pc-stat"><span class="lbl">Aircraft</span><span id="pc-ac">---</span></div>
-                <div class="pc-stat"><span class="lbl">Livery</span><span id="pc-livery">---</span></div>
-                <div class="pc-stat"><span class="lbl">Altitude</span><span id="pc-alt">--- ft</span></div>
-                <div class="pc-stat"><span class="lbl">Speed</span><span id="pc-spd">--- kts</span></div>
-                <div class="pc-stat" style="grid-column: span 2;"><span class="lbl">Server</span><span id="pc-srv" style="color:var(--neon-cyan);">---</span></div>
+            <p id="pc-username" class="pc-pilot">Pilot: Unknown</p>
+            <div class="pc-grid">
+                <div class="pc-box"><span>AIRCRAFT</span><strong id="pc-ac">-</strong></div>
+                <div class="pc-box"><span>LIVERY</span><strong id="pc-livery">-</strong></div>
+                <div class="pc-box"><span>ALTITUDE</span><strong id="pc-alt">-</strong></div>
+                <div class="pc-box"><span>SPEED</span><strong id="pc-spd">-</strong></div>
+                <div class="pc-box full"><span>SERVER</span><strong id="pc-srv">-</strong></div>
             </div>
-
-            <div id="live-stats-container" class="live-stats-box hidden">
-                <div class="pc-stat"><span class="lbl">Grade</span><span id="stat-grade" style="color:gold;">-</span></div>
-                <div class="pc-stat"><span class="lbl">Flight Time</span><span id="stat-time">-</span></div>
-                <div class="pc-stat"><span class="lbl">Landings</span><span id="stat-landings">-</span></div>
+            <div class="pc-route">
+                <div><span>DEP</span><strong id="pc-origin">N/A</strong></div>
+                <div class="route-arrow">&#8594;</div>
+                <div><span>ARR</span><strong id="pc-dest">N/A</strong></div>
             </div>
-
-            <div id="active-flight-route" style="margin-top: 15px;">
-                <div style="display:flex; justify-content:space-between; background:rgba(255,255,255,0.05); padding:10px; border-radius:8px;">
-                    <div><span style="font-size:10px; color:var(--text-muted);">DEP</span><br><strong id="pc-origin" style="color:var(--neon-cyan);">---</strong></div>
-                    <div style="align-self:center; color:var(--text-muted); font-size:12px;">&#8594;</div>
-                    <div style="text-align:right;"><span style="font-size:10px; color:var(--text-muted);">ARR</span><br><strong id="pc-dest" style="color:var(--neon-cyan);">---</strong></div>
-                </div>
-                <button class="accordion-btn" onclick="toggleWaypoints()">Flight Plan Waypoints &#9662;</button>
-                <div id="waypoints-container" class="accordion-content">
-                    <ul id="pc-waypoints-list" style="list-style:none; padding:0; margin:0; font-size:12px; color:#ccc;">
-                        <li class="wp-item">Fetching flight plan...</li>
-                    </ul>
+            <div class="pc-waypoints-box">
+                <button class="wp-toggle" onclick="toggleWaypoints()">Flight Plan Waypoints &#9662;</button>
+                <div id="waypoints-container" class="waypoints-collapse">
+                    <ul id="pc-waypoints-list"></ul>
                 </div>
             </div>
+            <div class="pc-footer">ORBITLIVE TRACKING SYSTEM</div>
+        </div>
 
-            <div class="pc-watermark">OrbitLive Tracking System</div>
+        <button id="btn-show-map" class="glass-submit-btn map-btn" onclick="showFlightOnMap()">Show on Live Radar</button>
+
+        <div id="flight-map-container" class="flight-map-modal hidden">
+            <div class="map-modal-header">
+                <span id="map-modal-title">Live Flight Radar</span>
+                <button class="close-map-btn" onclick="closeMap()">&times;</button>
+            </div>
+            <div id="flight-map"></div>
         </div>
-        
-        <div style="display:flex; flex-direction:column; gap:10px; margin-top:10px;">
-            <button id="btn-show-map" class="glass-submit-btn" style="background:var(--neon-pink); color:#fff; display:none;" onclick="showFlightOnMap()">Show on Live Radar</button>
-            <button id="btn-load-stats" class="glass-submit-btn" style="background:rgba(255,255,255,0.1); color:#fff;" onclick="loadPilotStats()">Load Live Stats</button>
-            <button class="glass-submit-btn" onclick="downloadPilotCard()">Export PNG</button>
+
+        <div class="stats-section">
+            <button id="btn-load-stats" class="glass-submit-btn secondary" onclick="loadPilotStats()">Load Live Stats</button>
+            <div id="live-stats-container" class="live-stats hidden">
+                <div class="stat-item"><span>Grade</span><strong id="stat-grade">-</strong></div>
+                <div class="stat-item"><span>Flight Time</span><strong id="stat-time">-</strong></div>
+                <div class="stat-item"><span>Landings</span><strong id="stat-landings">-</strong></div>
+            </div>
         </div>
+        <button class="glass-submit-btn download-btn" onclick="downloadPilotCard()">Download PNG Card</button>
     </div>
 
-    <!-- PROFILE SIDE PANEL -->
-    <div id="profile-side-panel" class="side-panel">
-        <div class="panel-header">
-            <h2 style="margin:0; color:var(--neon-cyan);">My Profile</h2>
-            <button class="panel-close-btn" onclick="closeSidePanels()" aria-label="Close">&#x2715;</button>
-        </div>
-        
-        <div id="settings-view">
-            <label style="font-size:12px; color:var(--text-muted); display:block; margin-bottom:6px;">Infinite Flight Username</label>
-            <input type="text" id="ifUsernameInput" class="search-input" style="width:100%; margin-bottom:14px;" placeholder="e.g. Cameron">
-
-            <label style="font-size:12px; color:var(--text-muted); display:block; margin-bottom:6px;">SimBrief Username / Pilot ID (Optional)</label>
-            <input type="text" id="simbriefIdInput" class="search-input" style="width:100%; margin-bottom:16px;" placeholder="e.g. 123456 or SimBrief Username">
-
-            <button class="glass-submit-btn" onclick="saveProfileSettings()">Save Profile</button>
-        </div>
-
-        <div id="profile-view" class="hidden">
-            <h2 id="prof-name" style="color:var(--neon-cyan); margin-bottom:5px;">Username</h2>
-            <div id="prof-va" style="color:var(--neon-pink); font-size:12px; font-weight:bold; margin-bottom:8px;">VA / VO</div>
-            <div id="prof-sb-badge" style="font-size:11px; color:var(--text-muted); margin-bottom:18px;"></div>
-            
-            <div style="display:flex; justify-content:space-between; margin-bottom:12px; font-size:12px; color:var(--text-muted);">
-                <div><strong style="color:#fff;">Grade:</strong> <span id="prof-grade">-</span></div>
-                <div><strong style="color:#fff;">Time:</strong> <span id="prof-time">-</span></div>
-            </div>
-            <div style="display:flex; justify-content:space-between; margin-bottom:20px; font-size:12px; color:var(--text-muted);">
-                <div><strong style="color:#fff;">Landings:</strong> <span id="prof-landings">-</span></div>
-                <div><strong style="color:#fff;">ATC Ops:</strong> <span id="prof-atc">-</span></div>
-            </div>
-
-            <div style="background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.08); padding:10px; border-radius:8px; margin-bottom:18px;">
-                <label style="font-size:11px; color:var(--text-muted); display:block; margin-bottom:5px;">SimBrief ID / Username</label>
-                <div style="display:flex; gap:6px;">
-                    <input type="text" id="profSimbriefEdit" class="search-input" style="flex:1; width:auto; padding:7px 10px; font-size:12px;" placeholder="Enter SimBrief ID">
-                    <button class="icon-btn" style="padding:7px 12px; font-size:12px;" onclick="updateSimbriefOnly()">Save</button>
-                </div>
-            </div>
-
-            <h3 style="color:var(--neon-cyan); border-bottom:1px solid rgba(0,245,212,0.3); padding-bottom:5px; margin-bottom:15px; font-size:16px;">Flight Logbook</h3>
-            
-            <div id="prof-logbook" style="max-height:230px; overflow-y:auto; margin-bottom:20px; font-size:13px; padding-right:5px;">
-                <div style="color:var(--text-muted); text-align:center;">Loading career data...</div>
-            </div>
-
-            <button class="glass-submit-btn" onclick="logoutProfile()" style="width:100%; background:transparent; border:1px solid #FF3366; color:#FF3366;">Log Out</button>
-        </div>
-    </div>
-
-    <!-- VA DETAIL SIDE PANEL (WITH EXPORTABLE VA STATUS CARD) -->
     <div id="va-side-panel" class="side-panel">
         <div class="panel-header">
-            <h2 style="margin:0; color:var(--neon-cyan);">VA Live Status</h2>
-            <button class="panel-close-btn" onclick="closeSidePanels()" aria-label="Close">&#x2715;</button>
+            <h2>VA Overview</h2>
+            <button class="close-btn" onclick="closeSidePanels()">&times;</button>
         </div>
-        
-        <div id="va-card-export" class="pilot-card-export" style="margin-top:0; background:linear-gradient(135deg, #0b132b, #1c2541);">
+        <div id="va-card-export" class="export-card va-export-style">
             <div class="pc-header">
-                <div class="pc-callsign" id="va-panel-title" style="font-size:21px;">VA Name</div>
-                <div class="pc-va" id="va-rank-badge" style="color:var(--neon-cyan); font-weight:bold;">Rank #1</div>
+                <h1 id="va-panel-title">VA NAME</h1>
+                <span id="va-rank-badge" class="va-badge">Rank #1</span>
             </div>
-            <div id="va-hub-badge" style="font-size:12px; color:#00FF00; font-weight:bold; margin-bottom:14px;"></div>
-
-            <div class="pc-stats-grid">
-                <div class="pc-stat"><span class="lbl">Active Flights</span><span id="va-stat-flights" style="color:var(--neon-cyan);">0</span></div>
-                <div class="pc-stat"><span class="lbl">Unique Pilots</span><span id="va-stat-pilots" style="color:var(--neon-pink);">0</span></div>
-                <div class="pc-stat"><span class="lbl">ATC Airport Ops</span><span id="va-stat-atc" style="color:#00FF00;">0</span></div>
-                <div class="pc-stat"><span class="lbl">Total VO Score</span><span id="va-stat-score" style="color:gold;">0 Pts</span></div>
-                <div class="pc-stat" style="grid-column: span 2;"><span class="lbl">Top Active Pilot</span><span id="va-top-pilot" style="font-size:13px;">-</span></div>
+            <p class="pc-pilot" id="va-hub-badge">Active Global Operations</p>
+            <div class="pc-grid">
+                <div class="pc-box"><span>ACTIVE FLIGHTS</span><strong id="va-stat-flights">0</strong></div>
+                <div class="pc-box"><span>ONLINE PILOTS</span><strong id="va-stat-pilots">0</strong></div>
+                <div class="pc-box"><span>ATC AIRSPACE OPS</span><strong id="va-stat-atc">0</strong></div>
+                <div class="pc-box"><span>LIVE SCORE</span><strong id="va-stat-score">0 Pts</strong></div>
+                <div class="pc-box full"><span>MOST ACTIVE PILOT</span><strong id="va-top-pilot">-</strong></div>
             </div>
-
-            <div class="pc-watermark">OrbitLive Virtual Airline Leaderboard</div>
+            <div class="pc-footer">ORBITLIVE VA ANALYTICS</div>
         </div>
-
-        <button class="glass-submit-btn" style="margin-bottom:18px;" onclick="downloadVACard()">Export VA Status Card (PNG)</button>
-
-        <h3 style="color:var(--neon-cyan); border-bottom:1px solid rgba(0,245,212,0.3); padding-bottom:5px; margin-bottom:12px; font-size:15px;">Active Pilots in Air</h3>
-        <div id="va-pilots-list" style="max-height:280px; overflow-y:auto; display:flex; flex-direction:column; gap:8px;">
-            <div style="color:var(--text-muted); text-align:center;">Loading pilots...</div>
-        </div>
+        <button class="glass-submit-btn download-btn" onclick="downloadVACard()">Download VA Card</button>
+        <h4 class="va-pilots-title">Active Fleet &amp; Pilots</h4>
+        <div id="va-pilots-list" class="va-pilots-list"></div>
     </div>
 
-    <!-- FLIGHT RADAR MODAL -->
-    <div id="flight-map-container" class="map-modal hidden">
-        <div class="map-modal-header">
-            <span id="map-modal-title">Flight Radar</span>
-            <button onclick="closeMap()" class="map-close-btn">Close</button>
+    <div id="profile-side-panel" class="side-panel">
+        <div class="panel-header">
+            <h2>Pilot Profile &amp; OAuth2</h2>
+            <button class="close-btn" onclick="closeSidePanels()">&times;</button>
         </div>
-        <div id="flight-map" class="map-canvas"></div>
-    </div>
 
-    <div id="panel-overlay" class="panel-overlay" onclick="closeSidePanels()"></div>
+        <div class="oauth-box">
+            <div id="oauth-disconnected-view">
+                <p class="oauth-desc">Sign in with Infinite Flight OAuth2 to unlock your <strong>Live Organizations</strong>, fleet hangar status &amp; schedules.</p>
+                <button class="glass-submit-btn oauth-login-btn" onclick="startInfiniteFlightOAuth()">Sign in with Infinite Flight</button>
+            </div>
+            <div id="oauth-connected-view" class="hidden">
+                <div class="oauth-status-row">
+                    <span class="oauth-connected-badge">&#9679; Infinite Flight OAuth2 Connected</span>
+                    <button class="oauth-disconnect-btn" onclick="disconnectInfiniteFlightOAuth()">Disconnect</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="settings-view" class="settings-box">
+            <p>Link your Infinite Flight username for Auto-PIREP &amp; SimBrief dispatch.</p>
+            <input type="text" id="ifUsernameInput" class="glass-input" placeholder="e.g. Cameron">
+            <input type="text" id="simbriefIdInput" class="glass-input" placeholder="SimBrief Pilot ID (Optional, e.g. 543210)">
+            <button class="glass-submit-btn" onclick="saveProfileSettings()">Save Pilot Profile</button>
+        </div>
+
+        <div id="profile-view" class="profile-box hidden">
+            <div class="prof-header">
+                <h3 id="prof-name">Username</h3>
+                <span id="prof-va" class="va-badge">Virtual Organization</span>
+                <div id="prof-sb-badge" class="prof-sb-badge"></div>
+            </div>
+            <div class="prof-sb-edit-row">
+                <input type="text" id="profSimbriefEdit" class="glass-input sb-mini-input" placeholder="SimBrief ID">
+                <button class="icon-btn sb-save-mini" onclick="updateSimbriefOnly()">Save ID</button>
+            </div>
+            <div class="prof-grid">
+                <div class="prof-stat"><span>Grade</span><strong id="prof-grade">-</strong></div>
+                <div class="prof-stat"><span>Hours</span><strong id="prof-time">-</strong></div>
+                <div class="prof-stat"><span>Landings</span><strong id="prof-landings">-</strong></div>
+                <div class="prof-stat"><span>ATC Ops</span><strong id="prof-atc">-</strong></div>
+            </div>
+            <h4 class="logbook-title">OrbitLive Auto-PIREP Logbook</h4>
+            <div id="prof-logbook" class="logbook-list"></div>
+            <button class="glass-submit-btn logout-btn" onclick="logoutProfile()">Unlink Pilot</button>
+        </div>
+    </div>
 
     <script src="app.js"></script>
 </body>
