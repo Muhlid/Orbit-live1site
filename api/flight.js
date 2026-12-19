@@ -1,10 +1,10 @@
-// Vercel Serverless Function: /api/flight.js — Infinite Flight Live API v3 + OAuth2 + Supabase
+// Vercel Serverless Function: /api/flight.js — Live API v3 + Airport Ops Telemetry
 const IF_V3_BASE = "https://api.infiniteflight.com/public/v3";
 const IF_V2_BASE = "https://api.infiniteflight.com/public/v2";
 const IF_TOKEN_URL = "https://api.infiniteflight.com/auth/v2/connect/token";
 
 const CACHE_DURATION_MS = 4.5 * 60 * 1000;
-const ORG_CACHE_TTL_MS = 90 * 1000; // 5/min rate-limit koruması için minimum 90 sn önbellek
+const ORG_CACHE_TTL_MS = 90 * 1000;
 
 let s2sTokenCache = { token: null, expiresAt: 0 };
 let mainCache = { timestamp: 0, payload: null };
@@ -38,7 +38,12 @@ const GLOBAL_AIRPORTS = {
     FAOR: [-26.1367, 28.2411], VABB: [19.0896, 72.8656], VTBS: [13.6900, 100.7501],
     WMKK: [2.7456, 101.7099], WIII: [-6.1256, 106.6558], RPLL: [14.5086, 121.0198],
     ZSPD: [31.1443, 121.8083], ZGGG: [23.3924, 113.2988], RJAA: [35.7720, 140.3929],
-    YMML: [-37.6690, 144.8410], NZAA: [-37.0082, 174.7850]
+    YMML: [-37.6690, 144.8410], NZAA: [-37.0082, 174.7850], EGPH: [55.9500, -3.3725],
+    EGPF: [55.8719, -4.4331], EGGW: [51.8747, -0.3683], EGSS: [51.8850, 0.2350],
+    EGLC: [51.5053, 0.0553], EGBB: [52.4539, -1.7480], LSGG: [46.2381, 6.1089],
+    EPWA: [52.1657, 20.9671], LKPR: [50.1008, 14.2600], LHBP: [47.4369, 19.2556],
+    LROP: [44.5711, 26.0850], UUEE: [55.9726, 37.4146], OPIS: [33.5607, 72.8516],
+    OPKC: [24.9065, 67.1608], OPLA: [31.5216, 74.4036]
 };
 
 function haversineNM(lat1, lon1, lat2, lon2) {
@@ -64,7 +69,6 @@ function findNearestAirport(lat, lon, maxNm = 35) {
     return best;
 }
 
-// Server-to-Server v3 Token Alıcı (30 dk cache)
 async function getServerV3Token() {
     if (s2sTokenCache.token && Date.now() < s2sTokenCache.expiresAt) {
         return s2sTokenCache.token;
@@ -100,7 +104,6 @@ async function getServerV3Token() {
     return null;
 }
 
-// v3 Öncelikli, Onay Beklerken v2 Yedekli API İstek Yardımcısı
 async function ifPublicFetch(path, options = {}) {
     const v3Token = await getServerV3Token();
     if (v3Token) {
@@ -116,7 +119,6 @@ async function ifPublicFetch(path, options = {}) {
         if (res.ok) return res.json();
     }
 
-    // S2S henüz onaylanmadıysa veya token yoksa mevcut IF_API_KEY ile v2 fallback
     const legacyKey = process.env.IF_API_KEY;
     if (!legacyKey) return null;
     const sep = path.includes("?") ? "&" : "?";
@@ -132,7 +134,6 @@ async function ifPublicFetch(path, options = {}) {
     return resV2.json();
 }
 
-// Kullanıcı OAuth2 Bearer Token ile v3 Live API Çağrısı
 async function ifUserV3Fetch(path, userToken) {
     const res = await fetch(`${IF_V3_BASE}${path}`, {
         headers: {
@@ -218,7 +219,6 @@ async function fetchBulkFlightPlans(sessionId, flightIds) {
     const uniqueIds = [...new Set(flightIds)].filter(Boolean).slice(0, 10);
     if (!sessionId || uniqueIds.length === 0) return [];
 
-    // Önce v3 POST /sessions/{sessionId}/flights/flightplans dene
     const v3Token = await getServerV3Token();
     if (v3Token) {
         const res = await fetch(`${IF_V3_BASE}/sessions/${sessionId}/flights/flightplans`, {
@@ -246,7 +246,6 @@ async function fetchBulkFlightPlans(sessionId, flightIds) {
         }
     }
 
-    // Fallback: Tekil flightplan endpoint
     return Promise.all(uniqueIds.map(async (fId) => {
         const fpData = await ifPublicFetch(`/sessions/${sessionId}/flights/${fId}/flightplan`);
         const parsed = parseFlightPlanObj(fpData);
@@ -268,14 +267,10 @@ export default async function handler(req, res) {
     const action = req.query.action || "";
 
     try {
-        // 0. PUBLIC CLIENT CONFIG (Frontend OAuth2 PKCE için Client ID döner)
         if (action === "auth_config") {
-            return res.status(200).json({
-                clientId: process.env.IF_CLIENT_ID || ""
-            });
+            return res.status(200).json({ clientId: process.env.IF_CLIENT_ID || "" });
         }
 
-        // 1. OAUTH2 TOKEN EXCHANGE & REFRESH (Confidential Client Secret Sunucuda Güvende Kalır)
         if (action === "oauth_token" && req.method === "POST") {
             const clientId = process.env.IF_CLIENT_ID;
             const clientSecret = process.env.IF_CLIENT_SECRET;
@@ -307,7 +302,6 @@ export default async function handler(req, res) {
             return res.status(tokenRes.status).json(tokenData);
         }
 
-        // 2. LIVE ORGANIZATIONS (Rate-Limit Korumalı + Supabase Cache)
         if (action === "organizations") {
             const authHeader = req.headers.authorization || "";
             const userToken = authHeader.replace(/^Bearer\s+/i, "").trim();
@@ -320,7 +314,6 @@ export default async function handler(req, res) {
             const sbUrl = process.env.SUPABASE_URL;
             const sbKey = process.env.SUPABASE_KEY;
 
-            // Supabase önbelleğini kontrol et (5/min limitini korumak için 90 sn içinde tekrar API'ye vurmaz)
             if (!forceSync && sbUrl && sbKey) {
                 try {
                     const cacheRes = await fetch(`${sbUrl}/rest/v1/org_cache?user_key=eq.${encodeURIComponent(userKey)}&select=payload,updated_at`, {
@@ -338,7 +331,6 @@ export default async function handler(req, res) {
                 } catch (e) {}
             }
 
-            // 1. İstek: Kullanıcının organizasyonlarını çek
             const orgsResp = await ifUserV3Fetch("/live/organizations", userToken);
             if (!orgsResp.ok) {
                 return res.status(orgsResp.status).json({
@@ -352,7 +344,6 @@ export default async function handler(req, res) {
             const acMap = await getAircraftNames();
             const enrichedOrgs = [];
 
-            // İlk 2 organizasyonun detaylarını çek (5/min limitini aşmamak için kontrollü)
             for (const org of orgs.slice(0, 2)) {
                 const [membersResp, aircraftResp, schedulesResp] = await Promise.all([
                     ifUserV3Fetch(`/live/organizations/${org.id}/members`, userToken),
@@ -380,7 +371,6 @@ export default async function handler(req, res) {
 
             const finalPayload = { organizations: enrichedOrgs, syncedAt: Date.now() };
 
-            // Supabase'e önbellek olarak yaz
             if (sbUrl && sbKey) {
                 fetch(`${sbUrl}/rest/v1/org_cache`, {
                     method: "POST",
@@ -401,11 +391,10 @@ export default async function handler(req, res) {
             return res.status(200).json(finalPayload);
         }
 
-        // 3. TEKİL VEYA TOPLU UÇUŞ PLANI
         if (action === "batch_routes" || action === "flightplan") {
             let items = [];
             if (req.method === "POST" && Array.isArray(req.body)) {
-                items = req.body.slice(0, 20);
+                items = req.body.slice(0, 30);
             } else if (req.query.sessionId && req.query.flightId) {
                 items = [{ sessionId: req.query.sessionId, flightId: req.query.flightId }];
             }
@@ -434,7 +423,6 @@ export default async function handler(req, res) {
             return res.status(200).json(results);
         }
 
-        // 4. ATIS BİLGİSİ
         if (action === "atis") {
             const { sessionId, icao } = req.query;
             if (!sessionId || !icao) return res.status(400).json({ error: "Missing sessionId or icao" });
@@ -442,7 +430,6 @@ export default async function handler(req, res) {
             return res.status(200).json(atisData || { errorCode: 1, result: null });
         }
 
-        // 5. METAR YEDEK
         if (action === "metar") {
             const icao = (req.query.icao || "").trim().toUpperCase();
             if (icao.length !== 4) return res.status(400).json({ error: "Invalid ICAO" });
@@ -451,7 +438,6 @@ export default async function handler(req, res) {
             return res.status(200).json({ metar: text.trim() || null });
         }
 
-        // 6. PİLOT İSTATİSTİKLERİ
         if (action === "stats") {
             const { userId, username } = req.query;
             const body = userId ? { userIds: [userId] } : { discourseNames: [username] };
@@ -462,7 +448,6 @@ export default async function handler(req, res) {
             return res.status(200).json(statsData || { result: [] });
         }
 
-        // 7. SUPABASE AUTO-PIREP LOGBOOK
         if (action === "career") {
             const sbUrl = process.env.SUPABASE_URL;
             const sbKey = process.env.SUPABASE_KEY;
@@ -492,7 +477,6 @@ export default async function handler(req, res) {
             }
         }
 
-        // 8. ANA UÇUŞ & ATC VERİSİ (4.5 DAKİKALIK GLOBAL CACHE)
         if (mainCache.payload && Date.now() - mainCache.timestamp < CACHE_DURATION_MS) {
             return res.status(200).json(mainCache.payload);
         }
@@ -514,12 +498,12 @@ export default async function handler(req, res) {
 
             if (flRes && Array.isArray(flRes.result)) {
                 const priorityIds = flRes.result
-                    .filter(f => !routeCache.has(f.flightId) && (f.altitude || 0) < 15000)
-                    .slice(0, 10)
+                    .filter(f => !routeCache.has(f.flightId) && (f.altitude || 0) < 16000)
+                    .slice(0, 20)
                     .map(f => f.flightId);
 
-                if (priorityIds.length > 0) {
-                    await fetchBulkFlightPlans(srv.id, priorityIds);
+                for (let i = 0; i < priorityIds.length; i += 10) {
+                    await fetchBulkFlightPlans(srv.id, priorityIds.slice(i, i + 10));
                 }
 
                 flRes.result.forEach(f => {
