@@ -925,3 +925,113 @@ tbody tr:hover {
     font-size: 11px;
     cursor: pointer;
 }
+/* --- LIVE TOWER OPS (GO-AROUND, ARRIVALS, DISRUPTIONS) --- */
+.airport-ops-box {
+    background: rgba(5, 10, 18, 0.72);
+    border: 1px solid rgba(0, 245, 212, 0.25);
+    border-radius: 10px;
+    padding: 11px;
+    margin-bottom: 6px;
+}
+
+.ops-header-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11px;
+    font-weight: 800;
+    color: var(--neon-cyan);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    padding-bottom: 7px;
+    margin-bottom: 9px;
+}
+
+.ops-live-pill {
+    background: rgba(0, 245, 212, 0.14);
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 10px;
+}
+
+.ops-section {
+    margin-bottom: 9px;
+}
+
+.ops-sec-title {
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--text-muted);
+    letter-spacing: 0.6px;
+    margin-bottom: 5px;
+}
+
+.ops-split-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 8px;
+}
+
+.ops-alert-row, .ops-traffic-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px;
+    border-radius: 7px;
+    font-size: 11px;
+    margin-bottom: 4px;
+    cursor: pointer;
+}
+
+.ops-alert-row.go-around {
+    background: rgba(255, 0, 85, 0.18);
+    border: 1px solid rgba(255, 0, 85, 0.45);
+}
+
+.ops-alert-row.disruption {
+    background: rgba(255, 183, 3, 0.14);
+    border: 1px solid rgba(255, 183, 3, 0.35);
+}
+
+.ops-traffic-row {
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.ops-traffic-row:hover, .ops-alert-row:hover {
+    border-color: var(--neon-cyan);
+}
+
+.ops-badge-danger {
+    background: #ff0055;
+    color: #fff;
+    font-size: 9px;
+    font-weight: 800;
+    padding: 2px 6px;
+    border-radius: 5px;
+}
+
+.ops-badge-warn {
+    background: #ffb703;
+    color: #070a11;
+    font-size: 9px;
+    font-weight: 800;
+    padding: 2px 6px;
+    border-radius: 5px;
+}
+
+.ops-wpt-tag {
+    background: rgba(0, 245, 212, 0.15);
+    color: var(--neon-cyan);
+    font-size: 9px;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 4px;
+    margin-left: 4px;
+}
+
+.ops-empty-line {
+    font-size: 11px;
+    color: var(--text-muted);
+    padding: 3px 2px;
+}
