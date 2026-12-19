@@ -1,8 +1,8 @@
 const API_URL = "https://orbtlive.vercel.app/api/flights";
 const CACHE_TTL_MS = 4.5 * 60 * 1000; // 4.5 dakika önbellek süresi
 const CACHE_KEYS = {
-    MAIN: "orbitlive_cache_main_v2",
-    ROUTES: "orbitlive_cache_routes_v2",
+    MAIN: "orbitlive_cache_main_v3",
+    ROUTES: "orbitlive_cache_routes_v3",
     PROFILE_PREFIX: "orbitlive_cache_prof_"
 };
 
@@ -31,10 +31,19 @@ let leafletMap = null;
 let routeScannerRunning = false;
 let currentGeneratedPlan = null;
 
+function showToast(msg) {
+    const el = document.getElementById("toast-banner");
+    if (!el) return;
+    el.innerText = msg;
+    el.classList.remove("hidden");
+    clearTimeout(el._timer);
+    el._timer = setTimeout(() => el.classList.add("hidden"), 2800);
+}
+
 // --- MESAFE (NAUTICAL MILES) HESABI ---
 function calculateDistanceNM(lat1, lon1, lat2, lon2) {
     const toRad = deg => (deg * Math.PI) / 180;
-    const R_NM = 3440.065; // Dünya yarıçapı (Deniz Mili)
+    const R_NM = 3440.065;
     const dLat = toRad(lat2 - lat1);
     const dLon = toRad(lon2 - lon1);
     const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
@@ -74,22 +83,48 @@ function setCache(key, data) {
 
 function updateCacheTimerUI() {
     const timerEl = document.getElementById("cache-timer");
-    if (!timerEl) return;
+    const refreshBtn = document.getElementById("btn-smart-refresh");
     const cached = getCache(CACHE_KEYS.MAIN);
+
     if (!cached) {
-        timerEl.innerText = "(Syncing...)";
+        if (timerEl) timerEl.innerText = "• Sync Ready";
+        if (refreshBtn) {
+            refreshBtn.classList.remove("refresh-locked");
+            refreshBtn.classList.add("refresh-ready");
+        }
         return;
     }
+
     const remainingSec = Math.max(0, Math.ceil((CACHE_TTL_MS - (Date.now() - cached.timestamp)) / 1000));
     const min = Math.floor(remainingSec / 60);
     const sec = remainingSec % 60;
-    timerEl.innerText = `• Cache ${min}:${sec < 10 ? "0" : ""}${sec}`;
+    if (timerEl) timerEl.innerText = `• Cache ${min}:${sec < 10 ? "0" : ""}${sec}`;
+
+    if (refreshBtn) {
+        if (remainingSec === 0) {
+            refreshBtn.classList.remove("refresh-locked");
+            refreshBtn.classList.add("refresh-ready");
+        } else {
+            refreshBtn.classList.add("refresh-locked");
+            refreshBtn.classList.remove("refresh-ready");
+        }
+    }
 }
 
 setInterval(updateCacheTimerUI, 1000);
 
-function manualRefreshData() {
-    localStorage.removeItem(CACHE_KEYS.MAIN);
+// AKILLI KİLİTLİ YENİLEME BUTONU: Süre dolmadıysa API'ye istek atmaz, önbellekten yeniler
+function smartRefreshData() {
+    const cached = getCache(CACHE_KEYS.MAIN);
+    if (cached && cached.data) {
+        const remainingSec = Math.ceil((CACHE_TTL_MS - (Date.now() - cached.timestamp)) / 1000);
+        const min = Math.floor(remainingSec / 60);
+        const sec = remainingSec % 60;
+        applyFlightPayload(cached.data, false);
+        showToast(`Cache active — next live sync available in ${min}m ${sec}s`);
+        return;
+    }
+    showToast("Syncing live flight data...");
     fetchFlightData(true);
 }
 
@@ -152,7 +187,7 @@ function applyFlightPayload(data, allowRouteScan) {
     }
 }
 
-// --- ARKA PLAN ROTA TARAYICISI (GRUPLAR HALİNDE TÜM UÇUŞLARI TARAR) ---
+// --- ARKA PLAN ROTA TARAYICISI ---
 async function fillTrendsInBackground() {
     if (routeScannerRunning) return;
     routeScannerRunning = true;
@@ -188,9 +223,9 @@ async function fillTrendsInBackground() {
                 const origin = u.origin || "N/A";
                 const dest = u.dest || "N/A";
                 const wps = Array.isArray(u.waypoints) ? u.waypoints : [];
-                let destCoords = null;
+                let destCoords = u.destCoords || null;
 
-                if (wps.length > 0) {
+                if (!destCoords && wps.length > 0) {
                     const lastWp = wps[wps.length - 1];
                     if (lastWp && lastWp.latitude != null && lastWp.longitude != null) {
                         destCoords = [parseFloat(lastWp.latitude), parseFloat(lastWp.longitude)];
@@ -209,8 +244,8 @@ async function fillTrendsInBackground() {
             });
             setCache(CACHE_KEYS.ROUTES, savedRoutes);
             updateTrendingWidget();
+            if (activeTab === "leaderboard") renderLeaderboard(document.getElementById("globalSearch").value.toLowerCase());
 
-            // Açık olan pilot kartı varsa onu da güncelle
             if (currentSelectedFlight) {
                 const updatedSel = flightsData.find(f => f.flightId === currentSelectedFlight.flightId);
                 if (updatedSel) updatePilotCardRouteUI(updatedSel);
@@ -222,7 +257,6 @@ async function fillTrendsInBackground() {
         routeScannerRunning = false;
     }
 
-    // Hâlâ taranmamış uçuş varsa 2 saniye sonra sonraki grubu tara
     const remaining = flightsData.filter(f => f.originAirport === "Loading" && f.sessionId && f.flightId);
     if (remaining.length > 0) {
         setTimeout(() => fillTrendsInBackground(), 2000);
@@ -233,11 +267,7 @@ async function fillTrendsInBackground() {
 async function fetchSingleFlightPlan(flight) {
     if (!flight || !flight.sessionId || !flight.flightId) return;
     try {
-        const res = await fetch(`${API_URL}?action=batch_routes`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify([{ sessionId: flight.sessionId, flightId: flight.flightId }])
-        });
+        const res = await fetch(`${API_URL}?action=flightplan&sessionId=${encodeURIComponent(flight.sessionId)}&flightId=${encodeURIComponent(flight.flightId)}`);
         if (!res.ok) return;
         const updates = await res.json();
         if (Array.isArray(updates) && updates.length > 0) {
@@ -245,8 +275,9 @@ async function fetchSingleFlightPlan(flight) {
             flight.originAirport = u.origin || "N/A";
             flight.destinationAirport = u.dest || "N/A";
             flight.waypoints = Array.isArray(u.waypoints) ? u.waypoints : [];
+            flight.destCoords = u.destCoords || null;
 
-            if (flight.waypoints.length > 0) {
+            if (!flight.destCoords && flight.waypoints.length > 0) {
                 const lastWp = flight.waypoints[flight.waypoints.length - 1];
                 if (lastWp && lastWp.latitude != null && lastWp.longitude != null) {
                     flight.destCoords = [parseFloat(lastWp.latitude), parseFloat(lastWp.longitude)];
@@ -283,11 +314,31 @@ function updateAtcBadges() {
     document.getElementById("badge-training").innerText = `${trn} ATC`;
 }
 
+// --- MOBİL COLLAPSIBLE LIVE TRENDS ---
+function toggleMobileTrends() {
+    if (window.innerWidth >= 900) return;
+    const body = document.getElementById("trends-body");
+    const arrow = document.getElementById("mobile-trends-arrow");
+    if (!body) return;
+    const isOpen = body.classList.toggle("mobile-open");
+    if (arrow) arrow.innerHTML = isOpen ? "&#9652;" : "&#9662;";
+}
+
 function switchTab(tabId, btnEl) {
     activeTab = tabId;
     document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
     document.querySelectorAll(".tab-content").forEach(c => c.classList.remove("active"));
     if (btnEl) btnEl.classList.add("active");
+
+    // Mobilde uçuş listesi dışındaki sekmelerde Live Trends yer kaplamasın
+    const sidebar = document.getElementById("trends-sidebar");
+    if (sidebar) {
+        if (tabId === "atc" || tabId === "leaderboard" || tabId === "planner") {
+            sidebar.classList.add("mobile-hidden-tab");
+        } else {
+            sidebar.classList.remove("mobile-hidden-tab");
+        }
+    }
 
     if (tabId === "atc") document.getElementById("tab-atc").classList.add("active");
     else if (tabId === "leaderboard") document.getElementById("tab-leaderboard").classList.add("active");
@@ -323,24 +374,14 @@ function updateTrendingWidget() {
         }
     });
 
-    // Eğer uçuş planlarından henüz havalimanı verisi gelmediyse aktif ATC havalimanlarını başlangıç olarak göster
-    const aptKeys = Object.keys(airportTraffic);
-    if (aptKeys.length === 0 && atcData.length > 0) {
-        atcData.forEach(a => {
-            if (srvFilter !== "ALL" && !(a.serverName || "").toLowerCase().includes(srvFilter)) return;
-            if (a.type !== 6 && a.airportName && a.airportName.length === 4) {
-                const icao = a.airportName.toUpperCase();
-                if (!airportTraffic[icao]) airportTraffic[icao] = { dep: 0, arr: 0 };
-            }
-        });
-    }
-
     const topAc = Object.entries(acCounts)
         .sort((a, b) => b[1] - a[1])
         .slice(0, 4);
 
+    // Sadece gerçek kalkış veya varışı olan meydanları göster (0 DEP / 0 ARR döngüsünü önler)
     const topAirports = Object.entries(airportTraffic)
         .map(([icao, stats]) => ({ icao, dep: stats.dep, arr: stats.arr, total: stats.dep + stats.arr }))
+        .filter(a => a.total > 0)
         .sort((a, b) => b.total - a.total)
         .slice(0, 5);
 
@@ -350,8 +391,10 @@ function updateTrendingWidget() {
         : `<li><span class="muted">No active aircraft</span></li>`;
 
     const aptEl = document.getElementById("trend-airports");
-    aptEl.innerHTML = topAirports.length > 0
-        ? topAirports.map(a => `
+    const mobileSummary = document.getElementById("mobile-trends-summary");
+
+    if (topAirports.length > 0) {
+        aptEl.innerHTML = topAirports.map(a => `
             <li>
                 <strong>${a.icao}</strong>
                 <span class="apt-stats">
@@ -359,8 +402,14 @@ function updateTrendingWidget() {
                     <span class="arr-tag">${a.arr} ARR</span>
                 </span>
             </li>
-        `).join("")
-        : `<li><span class="muted">No airport traffic data</span></li>`;
+        `).join("");
+        if (mobileSummary) {
+            mobileSummary.innerText = `Top: ${topAirports[0].icao} (${topAirports[0].dep} DEP / ${topAirports[0].arr} ARR)`;
+        }
+    } else {
+        aptEl.innerHTML = `<li><span class="muted">Scanning active flight plans...</span></li>`;
+        if (mobileSummary) mobileSummary.innerText = "Scanning routes...";
+    }
 }
 
 // --- SORTING & SEARCH ---
@@ -517,7 +566,6 @@ async function fetchRealMetar(icao) {
     const cleanIcao = (icao || "").trim().toUpperCase();
     if (cleanIcao.length !== 4) return "Invalid ICAO code.";
 
-    // 1. Kaynak: VATSIM METAR API (CORS açık, hızlı ve güvenilir)
     try {
         const res1 = await fetch(`https://metar.vatsim.net/${cleanIcao}`);
         if (res1.ok) {
@@ -528,7 +576,6 @@ async function fetchRealMetar(icao) {
         }
     } catch (e) {}
 
-    // 2. Kaynak: AllOrigins CORS Proxy üzerinden AviationWeather
     try {
         const targetUrl = encodeURIComponent(`https://aviationweather.gov/api/data/metar?ids=${cleanIcao}&format=raw`);
         const res2 = await fetch(`https://api.allorigins.win/raw?url=${targetUrl}`);
@@ -540,7 +587,6 @@ async function fetchRealMetar(icao) {
         }
     } catch (e) {}
 
-    // 3. Kaynak: Kendi backend API'nde metar action varsa
     try {
         const res3 = await fetch(`${API_URL}?action=metar&icao=${cleanIcao}`);
         if (res3.ok) {
@@ -717,16 +763,50 @@ function approveAndSendToSimbrief() {
     window.open(sbUrl, "_blank", "noopener,noreferrer");
 }
 
-// --- LEADERBOARD ---
+// --- VO LEADERBOARD (ATC BONUS + HUB DOMINANCE + RIVALRY ALERT + EXPORTABLE VA CARD) ---
 function renderLeaderboard(searchTerm) {
+    const activeAtcAirports = new Set(
+        atcData
+            .filter(a => a.type !== 6 && a.airportName && a.airportName.length === 4)
+            .map(a => a.airportName.toUpperCase())
+    );
+
     const voMap = {};
+    const hubCounts = {};
+
     flightsData.forEach(flight => {
         const vo = flight.virtualOrganization;
-        if (vo && vo.trim() !== "" && vo.toLowerCase() !== "unknown") {
-            if (!voMap[vo]) voMap[vo] = { count: 0, pilots: new Set(), flightsList: [] };
-            voMap[vo].count++;
-            voMap[vo].pilots.add(flight.userId || flight.username || flight.callsign);
-            voMap[vo].flightsList.push(flight);
+        if (!vo || vo.trim() === "" || vo.toLowerCase() === "unknown") return;
+
+        if (!voMap[vo]) {
+            voMap[vo] = { count: 0, pilots: new Set(), atcOps: 0, flightsList: [] };
+        }
+        voMap[vo].count++;
+        voMap[vo].pilots.add(flight.userId || flight.username || flight.callsign);
+        voMap[vo].flightsList.push(flight);
+
+        const orig = (flight.originAirport || "").toUpperCase();
+        const dest = (flight.destinationAirport || "").toUpperCase();
+
+        if (activeAtcAirports.has(orig) || activeAtcAirports.has(dest)) {
+            voMap[vo].atcOps++;
+        }
+
+        [orig, dest].forEach(icao => {
+            if (icao && icao.length === 4 && icao !== "LOAD") {
+                if (!hubCounts[icao]) hubCounts[icao] = {};
+                hubCounts[icao][vo] = (hubCounts[icao][vo] || 0) + 1;
+            }
+        });
+    });
+
+    const voDominatedHubs = {};
+    Object.entries(hubCounts).forEach(([icao, counts]) => {
+        const sorted = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+        if (sorted.length > 0 && sorted[0][1] >= 2) {
+            const leaderVo = sorted[0][0];
+            if (!voDominatedHubs[leaderVo]) voDominatedHubs[leaderVo] = [];
+            voDominatedHubs[leaderVo].push(icao);
         }
     });
 
@@ -734,34 +814,56 @@ function renderLeaderboard(searchTerm) {
         name: vo,
         flights: stats.count,
         pilots: stats.pilots.size,
-        score: (stats.count * 2) + (stats.pilots.size * 3),
+        atcOps: stats.atcOps,
+        hubs: voDominatedHubs[vo] || [],
+        score: (stats.count * 2) + (stats.pilots.size * 3) + (stats.atcOps * 5),
         flightsList: stats.flightsList
     }));
 
-    if (searchTerm) scoredVOs = scoredVOs.filter(vo => vo.name.toLowerCase().includes(searchTerm));
     scoredVOs.sort((a, b) => b.score - a.score);
+    scoredVOs.forEach((item, idx) => { item.rank = idx + 1; });
+
+    const rivalryEl = document.getElementById("vo-rivalry-banner");
+    if (rivalryEl) {
+        if (scoredVOs.length >= 2 && (scoredVOs[0].score - scoredVOs[1].score) <= 15) {
+            const diff = scoredVOs[0].score - scoredVOs[1].score;
+            rivalryEl.innerHTML = `<strong>Rivalry Alert:</strong> ${scoredVOs[0].name} leads ${scoredVOs[1].name} by only <strong>${diff} pts</strong>`;
+            rivalryEl.classList.remove("hidden");
+        } else {
+            rivalryEl.classList.add("hidden");
+        }
+    }
+
+    if (searchTerm) {
+        scoredVOs = scoredVOs.filter(vo => vo.name.toLowerCase().includes(searchTerm));
+    }
 
     const tbody = document.getElementById("vo-tbody");
     if (!tbody) return;
     if (scoredVOs.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="5" class="empty-cell">No Virtual Organizations found.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="6" class="empty-cell">No Virtual Organizations found.</td></tr>`;
         return;
     }
 
     const fragment = document.createDocumentFragment();
-    scoredVOs.forEach((entry, index) => {
-        let rankStr = `${index + 1}.`;
-        if (index === 0) rankStr = `<span class="medal-1">1st</span>`;
-        if (index === 1) rankStr = `<span class="medal-2">2nd</span>`;
-        if (index === 2) rankStr = `<span class="medal-3">3rd</span>`;
+    scoredVOs.forEach((entry) => {
+        let rankStr = `${entry.rank}.`;
+        if (entry.rank === 1) rankStr = `<span class="medal-1">1st</span>`;
+        if (entry.rank === 2) rankStr = `<span class="medal-2">2nd</span>`;
+        if (entry.rank === 3) rankStr = `<span class="medal-3">3rd</span>`;
+
+        const hubBadgeHtml = entry.hubs.length > 0
+            ? `<span class="hub-badge">${entry.hubs[0]} HUB LEADER</span>`
+            : "";
 
         const tr = document.createElement("tr");
         tr.onclick = () => openVADetails(entry);
         tr.innerHTML = `
             <td style="font-weight:bold;">${rankStr}</td>
-            <td style="color:var(--neon-cyan); font-weight:bold;">${entry.name} &#9662;</td>
+            <td style="color:var(--neon-cyan); font-weight:bold;">${entry.name} ${hubBadgeHtml} &#9662;</td>
             <td>${entry.flights}</td>
             <td>${entry.pilots}</td>
+            <td style="color:#00FF00;">${entry.atcOps}</td>
             <td style="color:var(--neon-pink); font-weight:bold; font-size:15px;">${entry.score} Pts</td>
         `;
         fragment.appendChild(tr);
@@ -772,9 +874,18 @@ function renderLeaderboard(searchTerm) {
 
 function openVADetails(entry) {
     document.getElementById("va-panel-title").innerText = entry.name;
+    document.getElementById("va-rank-badge").innerText = `Rank #${entry.rank || "-"}`;
     document.getElementById("va-stat-flights").innerText = entry.flights;
     document.getElementById("va-stat-pilots").innerText = entry.pilots;
+    document.getElementById("va-stat-atc").innerText = entry.atcOps || 0;
     document.getElementById("va-stat-score").innerText = `${entry.score} Pts`;
+
+    const hubEl = document.getElementById("va-hub-badge");
+    if (hubEl) {
+        hubEl.innerText = (entry.hubs && entry.hubs.length > 0)
+            ? `Hub Dominance: ${entry.hubs.join(", ")}`
+            : "Active Global Operations";
+    }
 
     const pilotCounts = {};
     if (entry.flightsList) {
@@ -807,6 +918,17 @@ function openVADetails(entry) {
     }
 
     openPanel("va-side-panel");
+}
+
+function downloadVACard() {
+    const card = document.getElementById("va-card-export");
+    const vaName = document.getElementById("va-panel-title").innerText.replace(/[^a-zA-Z0-9]/g, "_");
+    html2canvas(card, { backgroundColor: null, scale: 2 }).then(canvas => {
+        const link = document.createElement("a");
+        link.download = `OrbitLive_VA_${vaName}.png`;
+        link.href = canvas.toDataURL("image/png");
+        link.click();
+    });
 }
 
 // --- SIDE PANELS & PILOT CARD ---
@@ -849,7 +971,6 @@ function openPilotCard(f) {
 
     updatePilotCardRouteUI(f);
 
-    // Eğer rota bilgisi henüz Loading veya N/A ise anında bu uçuşun planını çek
     if (!f.originAirport || f.originAirport === "Loading" || f.originAirport === "N/A") {
         document.getElementById("pc-waypoints-list").innerHTML = `<li class="wp-item">Fetching flight plan...</li>`;
         fetchSingleFlightPlan(f);
@@ -870,7 +991,7 @@ function openPilotCard(f) {
     openPanel("pilot-side-panel");
 }
 
-// --- LIVE RADAR MAP (API KEY FİLİGRANSIZ HARİTA + TIKLANABİLİR UÇAK + KALAN NM) ---
+// --- LIVE RADAR MAP ---
 function showFlightOnMap() {
     if (!currentSelectedFlight) return;
 
@@ -903,7 +1024,6 @@ function showFlightOnMap() {
     if (!leafletMap) {
         leafletMap = L.map("flight-map").setView([lat, lon], 6);
 
-        // API Key gerektirmeyen koyu temalı Esri World Dark Gray harita katmanı
         L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}", {
             attribution: "Tiles &copy; Esri",
             maxZoom: 16
@@ -916,14 +1036,12 @@ function showFlightOnMap() {
         leafletMap.setView([lat, lon], 6);
     }
 
-    // Eski işaretçileri ve rota çizgilerini temizle
     leafletMap.eachLayer((layer) => {
         if (layer instanceof L.Marker || layer instanceof L.Polyline) {
             leafletMap.removeLayer(layer);
         }
     });
 
-    // Kalan Mesafe (NM) hesabı
     let distText = "N/A";
     let destCoord = currentSelectedFlight.destCoords || AIRPORT_COORDS[(dest || "").toUpperCase()] || null;
     if (destCoord && Array.isArray(destCoord) && destCoord.length === 2) {
@@ -934,7 +1052,6 @@ function showFlightOnMap() {
     const heading = Number(currentSelectedFlight.heading || 0);
     const callsign = currentSelectedFlight.callsign || "AIRCRAFT";
 
-    // Haritada uçağın altında SADECE Çağrı İşareti (Callsign) görünür
     const planeHtml = `
         <div class="plane-marker-wrap">
             <svg width="28" height="28" viewBox="0 0 24 24" style="transform: rotate(${heading}deg); filter: drop-shadow(0 0 6px rgba(0,245,212,0.85));">
@@ -951,7 +1068,6 @@ function showFlightOnMap() {
         iconAnchor: [35, 14]
     });
 
-    // Uçağa tıklanınca açılacak detaylı bilgi penceresi (Popup)
     const popupHtml = `
         <div style="min-width:170px;">
             <div style="font-weight:900; font-size:14px; color:#00F5D4; border-bottom:1px solid rgba(255,255,255,0.12); padding-bottom:4px; margin-bottom:6px;">
@@ -967,12 +1083,10 @@ function showFlightOnMap() {
         </div>
     `;
 
-    // Popup otomatik açılmaz; kullanıcı uçağa tıklayınca açılır
     L.marker([lat, lon], { icon: planeIcon })
         .addTo(leafletMap)
         .bindPopup(popupHtml);
 
-    // Eğer waypoint koordinatları varsa rotayı çiz
     if (Array.isArray(currentSelectedFlight.waypoints) && currentSelectedFlight.waypoints.length > 0) {
         const routePoints = [[lat, lon]];
         currentSelectedFlight.waypoints.forEach(wp => {
@@ -1090,6 +1204,7 @@ function updateSimbriefOnly() {
     }
     const sbBadge = document.getElementById("prof-sb-badge");
     if (sbBadge) sbBadge.innerText = val ? `SimBrief ID: ${val}` : "SimBrief ID: Not linked";
+    showToast("SimBrief ID updated");
 }
 
 function logoutProfile() {
