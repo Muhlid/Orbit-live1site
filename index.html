@@ -11,14 +11,16 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 </head>
 <body>
+    <canvas id="atmosphere-canvas" class="atmosphere-overlay hidden"></canvas>
     <div id="toast-banner" class="toast-banner hidden"></div>
 
     <header class="glass-header">
         <div class="header-top">
-            <div class="logo-area">
+            <div class="logo-area" style="display:flex; align-items:center; gap:10px;">
+                <img src="https://i.ibb.co/r2F1X0CB/1776782202094-2.png" alt="OrbitLive Logo" style="height:32px; width:auto; border-radius:6px; object-fit:contain;">
                 <h1>Orbit<span class="neon-text">Live</span></h1>
             </div>
-            <div class="live-status-pill" title="4.5-min smart cache protects API limits">
+            <div class="live-status-pill" title="20s live telemetry cache">
                 <span class="pulse-dot"></span>
                 <span id="live-flight-count">0 Flights</span>
                 <span id="cache-timer" class="cache-timer-text">• Sync Ready</span>
@@ -90,6 +92,17 @@
 
         <div class="content-area">
             <section id="tab-flights" class="tab-content active">
+                <div id="flight-filter-chips" class="filter-chips-bar">
+                    <button type="button" class="filter-chip active" data-filter="all" onclick="toggleFlightChip('all', this)">All Traffic</button>
+                    <button type="button" class="filter-chip" data-filter="widebody" onclick="toggleFlightChip('widebody', this)">Heavy / Widebody</button>
+                    <button type="button" class="filter-chip" data-filter="narrowbody" onclick="toggleFlightChip('narrowbody', this)">Narrowbody / Regional</button>
+                    <button type="button" class="filter-chip" data-filter="approach" onclick="toggleFlightChip('approach', this)">Approach (&lt;10k ft &amp; Descending)</button>
+                    <button type="button" class="filter-chip" data-filter="climb" onclick="toggleFlightChip('climb', this)">Departure / Climb</button>
+                    <button type="button" class="filter-chip" data-filter="cruise" onclick="toggleFlightChip('cruise', this)">Cruise (FL280+)</button>
+                    <button type="button" class="filter-chip" data-filter="has_plan" onclick="toggleFlightChip('has_plan', this)">With Flight Plan</button>
+                    <button type="button" class="filter-chip" data-filter="has_va" onclick="toggleFlightChip('has_va', this)">Virtual Airline</button>
+                </div>
+
                 <div class="table-wrapper glass-card">
                     <table>
                         <thead>
@@ -146,7 +159,6 @@
                 </div>
             </section>
 
-            <!-- YENİ LIVE ORGANIZATIONS (v3 OAUTH2) SEKMESİ -->
             <section id="tab-orgs" class="tab-content">
                 <div class="glass-card orgs-panel">
                     <div class="orgs-header-row">
@@ -191,7 +203,10 @@
 
         <div id="pilot-card-export" class="export-card">
             <div class="pc-header">
-                <h1 id="pc-callsign">CALLSIGN</h1>
+                <div style="display:flex; align-items:center; gap:8px;">
+                    <img src="https://i.ibb.co/r2F1X0CB/1776782202094-2.png" alt="OrbitLive" crossorigin="anonymous" style="height:24px; width:auto; border-radius:4px;">
+                    <h1 id="pc-callsign">CALLSIGN</h1>
+                </div>
                 <span id="pc-va" class="va-badge">INDEPENDENT</span>
             </div>
             <p id="pc-username" class="pc-pilot">Pilot: Unknown</p>
@@ -244,7 +259,10 @@
         </div>
         <div id="va-card-export" class="export-card va-export-style">
             <div class="pc-header">
-                <h1 id="va-panel-title">VA NAME</h1>
+                <div style="display:flex; align-items:center; gap:8px;">
+                    <img src="https://i.ibb.co/r2F1X0CB/1776782202094-2.png" alt="OrbitLive" crossorigin="anonymous" style="height:24px; width:auto; border-radius:4px;">
+                    <h1 id="va-panel-title">VA NAME</h1>
+                </div>
                 <span id="va-rank-badge" class="va-badge">Rank #1</span>
             </div>
             <p class="pc-pilot" id="va-hub-badge">Active Global Operations</p>
@@ -264,8 +282,25 @@
 
     <div id="profile-side-panel" class="side-panel">
         <div class="panel-header">
-            <h2>Pilot Profile &amp; OAuth2</h2>
+            <h2>Pilot Profile &amp; Studio</h2>
             <button class="close-btn" onclick="closeSidePanels()">&times;</button>
+        </div>
+
+        <div class="appearance-studio-box">
+            <div class="studio-title">APPEARANCE STUDIO (CONTRAST SAFE)</div>
+            <div class="theme-switcher-bar">
+                <button type="button" class="theme-btn active" data-theme="default" onclick="setOrbitTheme('default')">Orbit Cyan</button>
+                <button type="button" class="theme-btn" data-theme="rgb" onclick="setOrbitTheme('rgb')">RGB Spectrum</button>
+                <button type="button" class="theme-btn" data-theme="crimson" onclick="setOrbitTheme('crimson')">Crimson Radar</button>
+                <button type="button" class="theme-btn" data-theme="christmas" onclick="setOrbitTheme('christmas')">Winter / Xmas</button>
+                <button type="button" class="theme-btn" data-theme="aurora" onclick="setOrbitTheme('aurora')">Aurora</button>
+            </div>
+            <div class="studio-sub-row">
+                <span class="studio-sub-label">ATMOSPHERE:</span>
+                <button type="button" class="atmo-btn active" data-atmo="none" onclick="setAtmosphereEffect('none')">None</button>
+                <button type="button" class="atmo-btn" data-atmo="snow" onclick="setAtmosphereEffect('snow')">Snowfall</button>
+                <button type="button" class="atmo-btn" data-atmo="stars" onclick="setAtmosphereEffect('stars')">Starfield</button>
+            </div>
         </div>
 
         <div class="oauth-box">
