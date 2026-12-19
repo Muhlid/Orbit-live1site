@@ -4,30 +4,47 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>OrbitLive - Flight Dashboard</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <link rel="stylesheet" href="style.css" />
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 </head>
 <body>
     <header id="top-bar" class="glass-panel">
-        <div class="logo"><span class="text-orbit">Orbit</span><span class="text-live">Live</span></div>
-        <div class="nav-tabs">
-            <button class="tab-btn active" onclick="switchTab('expert')">Expert <span id="badge-expert" class="atc-badge">0 ATC</span></button>
-            <button class="tab-btn" onclick="switchTab('training')">Training <span id="badge-training" class="atc-badge">0 ATC</span></button>
-            <button class="tab-btn" onclick="switchTab('casual')">Casual</button>
-            <button class="tab-btn" onclick="switchTab('atc')">ATC Directory</button>
-            <button class="tab-btn" onclick="switchTab('leaderboard')">VO Leaderboard</button>
-            <button class="tab-btn" onclick="switchTab('planner')">✨ AI Planner</button>
+        <div class="top-bar-left">
+            <div class="logo"><span class="text-orbit">Orbit</span><span class="text-live">Live</span></div>
+            <div class="live-status-pill" id="cache-status-pill" title="Cached to protect API limits">
+                <span class="live-dot"></span>
+                <span id="live-flight-count">0 Flights</span>
+                <span id="cache-timer" class="cache-timer-text"></span>
+            </div>
         </div>
-        <div style="display:flex; gap:10px; align-items:center;">
+
+        <nav class="nav-tabs">
+            <button class="tab-btn active" onclick="switchTab('expert', this)">Expert <span id="badge-expert" class="atc-badge">0 ATC</span></button>
+            <button class="tab-btn" onclick="switchTab('training', this)">Training <span id="badge-training" class="atc-badge">0 ATC</span></button>
+            <button class="tab-btn" onclick="switchTab('casual', this)">Casual</button>
+            <button class="tab-btn" onclick="switchTab('atc', this)">ATC Directory</button>
+            <button class="tab-btn" onclick="switchTab('leaderboard', this)">VO Leaderboard</button>
+            <button class="tab-btn" onclick="switchTab('planner', this)">AI Planner</button>
+        </nav>
+
+        <div class="top-bar-actions">
             <input type="text" id="globalSearch" class="search-input" placeholder="Search Callsign, Pilot or VA..." oninput="handleSearch()">
-            <button class="icon-btn" onclick="openProfilePanel()">👤 My Profile</button>
+            <button class="icon-btn" onclick="manualRefreshData()" title="Force refresh data">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
+            </button>
+            <button class="icon-btn" onclick="openProfilePanel()">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+                <span>My Profile</span>
+            </button>
         </div>
     </header>
 
     <div class="dashboard-layout">
-                <aside class="sidebar-widget">
-            <h3 class="widget-title">🔥 Live Trends</h3>
-            <select id="trendServer" class="glass-select-input" onchange="updateTrendingWidget()" style="width:100%; margin-bottom:15px; background:rgba(0,0,0,0.5); color:#fff; border:1px solid rgba(255,255,255,0.2); padding:5px; border-radius:5px;">
+        <aside class="sidebar-widget">
+            <h3 class="widget-title">Live Trends</h3>
+            <select id="trendServer" class="glass-select-input" onchange="updateTrendingWidget()">
                 <option value="ALL">All Servers</option>
                 <option value="expert">Expert Server</option>
                 <option value="training">Training Server</option>
@@ -36,121 +53,100 @@
             
             <div class="trend-section">
                 <span class="trend-label">Top Aircraft</span>
-                <ul id="trend-aircraft" class="trend-list">Loading...</ul>
+                <ul id="trend-aircraft" class="trend-list"><li><span class="muted">Loading...</span></li></ul>
             </div>
             
-            <div class="trend-section" style="margin-top: 15px;">
-                <span class="trend-label">Top Departures (DEP)</span>
-                <ul id="trend-dep" class="trend-list">Loading...</ul>
-            </div>
-
-            <div class="trend-section" style="margin-top: 15px;">
-                <span class="trend-label">Active ATC</span>
-                <ul id="trend-atc" class="trend-list">Loading...</ul>
+            <div class="trend-section" style="margin-top: 18px;">
+                <span class="trend-label">Busiest Airports (DEP / ARR)</span>
+                <ul id="trend-airports" class="trend-list"><li><span class="muted">Scanning routes...</span></li></ul>
             </div>
         </aside>
 
-        <div class="main-container">
-    
-    <!-- FLIGHTS TAB (Uçuşlar) -->
-    <div id="tab-flights" class="tab-content active">
-        <div class="table-container">
-            <table class="data-table">
-                <thead>
-                    <tr>
-                        <th onclick="setSort('callsign')">Callsign ⇅</th>
-                        <th onclick="setSort('username')">Pilot ⇅</th>
-                        <th onclick="setSort('aircraftName')">Aircraft ⇅</th>
-                        <th onclick="setSort('liveryName')">Livery ⇅</th>
-                        <th onclick="setSort('virtualOrganization')">VA / VO ⇅</th>
-                        <th>Speed</th>
-                        <th>Altitude</th>
-                    </tr>
-                </thead>
-                <tbody id="flights-tbody"></tbody>
-            </table>
-        </div>
-    </div>
+        <main class="main-container">
+            <!-- FLIGHTS TAB -->
+            <div id="tab-flights" class="tab-content active">
+                <div class="table-container">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th onclick="setSort('callsign')">Callsign <span id="sort-callsign" class="sort-ind">⇅</span></th>
+                                <th onclick="setSort('username')">Pilot <span id="sort-username" class="sort-ind">⇅</span></th>
+                                <th onclick="setSort('aircraftName')">Aircraft <span id="sort-aircraftName" class="sort-ind">⇅</span></th>
+                                <th onclick="setSort('liveryName')">Livery <span id="sort-liveryName" class="sort-ind">⇅</span></th>
+                                <th onclick="setSort('virtualOrganization')">VA / VO <span id="sort-virtualOrganization" class="sort-ind">⇅</span></th>
+                                <th onclick="setSort('speed')">Speed <span id="sort-speed" class="sort-ind">⇅</span></th>
+                                <th onclick="setSort('altitude')">Altitude <span id="sort-altitude" class="sort-ind">⇅</span></th>
+                            </tr>
+                        </thead>
+                        <tbody id="flights-tbody">
+                            <tr><td colspan="7" class="empty-cell">Loading live flight data...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
 
-    <!-- ATC TAB (YENİ KART TASARIMI - GÜNCELLENDİ) -->
-    <div id="tab-atc" class="tab-content">
-        <div class="atc-grid">
-            <div class="atc-column">
-                <h3 style="color:var(--server-expert); margin-bottom:15px;">Expert ATC</h3>
-                <div id="atc-expert-list" class="atc-list-container"></div>
+            <!-- ATC TAB -->
+            <div id="tab-atc" class="tab-content">
+                <div class="atc-grid">
+                    <div class="atc-column">
+                        <h3 class="atc-col-title" style="color:var(--server-expert);">Expert ATC</h3>
+                        <div id="atc-expert-list" class="atc-list-container"></div>
+                    </div>
+                    <div class="atc-column">
+                        <h3 class="atc-col-title" style="color:var(--server-training);">Training ATC</h3>
+                        <div id="atc-training-list" class="atc-list-container"></div>
+                    </div>
+                </div>
             </div>
-            <div class="atc-column">
-                <h3 style="color:var(--server-training); margin-bottom:15px;">Training ATC</h3>
-                <div id="atc-training-list" class="atc-list-container"></div>
-            </div>
-        </div>
-    </div>
 
             <!-- AI PLANNER TAB -->
-    <div id="tab-planner" class="tab-content">
-        <div class="table-container" style="max-width:800px; margin:0 auto; padding:30px; text-align:center;">
-            <h2 style="color:var(--neon-cyan); margin-bottom:10px;">🧠 AI Dispatch & Route Planner</h2>
-            <p style="color:gray; font-size:14px; margin-bottom:25px;">Analyzing global ATC networks and real-time NOAA satellite weather to find the best route...</p>
-            
-            <button class="glass-submit-btn" onclick="generateFlightBriefing()" style="padding:12px 24px; font-size:16px; background:rgba(0,245,212,0.1); color:var(--neon-cyan); border:1px solid var(--neon-cyan); cursor:pointer; display:flex; align-items:center; gap:8px; margin: 0 auto;">
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 22l10-4 10 4L12 2z"/></svg> Generate Smart Route
-</button>
-            
-            <div id="planner-results" style="margin-top:30px; text-align:left;"></div>
-        </div>
+            <div id="tab-planner" class="tab-content">
+                <div class="table-container planner-box">
+                    <h2 style="color:var(--neon-cyan); margin-top:0; margin-bottom:10px;">AI Dispatch &amp; Route Planner</h2>
+                    <p style="color:var(--text-muted); font-size:14px; margin-bottom:25px;">Analyzing active ATC networks and real-time NOAA aviation weather to generate an optimal route.</p>
+                    
+                    <button class="glass-submit-btn planner-btn" onclick="generateFlightBriefing()">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="3 11 22 2 13 21 11 13 3 11"></polygon></svg>
+                        <span>Generate Smart Route</span>
+                    </button>
+                    
+                    <div id="planner-results" style="margin-top:30px; text-align:left;"></div>
+                </div>
+            </div>
+
+            <!-- LEADERBOARD TAB -->
+            <div id="tab-leaderboard" class="tab-content">
+                <div class="table-container" style="max-width:850px; margin:0 auto; padding-top:20px;">
+                    <h2 style="text-align:center; color:var(--neon-cyan); margin:0 0 6px 0;">Top Virtual Organizations</h2>
+                    <p style="text-align:center; color:var(--text-muted); font-size:13px; margin:0 0 20px 0; padding:0 15px;">
+                        <strong>Formula:</strong> VO Score = (Active Flights × 2) + (Unique Pilots × 3)
+                    </p>
+                    <table class="data-table leaderboard-table">
+                        <thead>
+                            <tr>
+                                <th>Rank</th>
+                                <th>Organization (VO)</th>
+                                <th>Active Flights</th>
+                                <th>Unique Pilots</th>
+                                <th>VO Score</th>
+                            </tr>
+                        </thead>
+                        <tbody id="vo-tbody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </main>
     </div>
 
-    <!-- LEADERBOARD TAB (Sıralama) -->
-    <div id="tab-leaderboard" class="tab-content">
-        <div class="table-container" style="max-width:800px; margin:0 auto;">
-            <h2 style="text-align:center; color:var(--neon-cyan); margin-bottom:5px;">Top Virtual Organizations</h2>
-            <p style="text-align:center; color:var(--text-muted); font-size:13px; margin-top:0; margin-bottom:20px;">
-                💡 <strong>How Is It Calculated?</strong> VO Score = (Number of Active Flights × 2) + (Number of Unique Pilots × 3)
-            </p>
-            <table class="data-table leaderboard-table">
-                <thead>
-                    <tr>
-                        <th>Rank</th>
-                        <th>Organization (VO)</th>
-                        <th>Active Flights</th>
-                        <th>Unique Pilots</th>
-                        <th>VO Score</th>
-                    </tr>
-                </thead>
-                <tbody id="vo-tbody"></tbody>
-            </table>
-        </div>
-    </div>
-
-</div> <!-- Ana Container Kapanışı -->
-
-        </div>
-
-    <!-- PİLOT KARTI (YANDAN AÇILAN PANEL) -->
+    <!-- PILOT CARD SIDE PANEL -->
     <div id="pilot-side-panel" class="side-panel">
         <div class="panel-header">
             <h2 style="margin:0; color:var(--neon-cyan);">Pilot Card</h2>
-            <button class="panel-close-btn" onclick="closeSidePanels()">&#x2715;</button>
-            <!-- index.html içine eklenecekler -->
-
-<!-- Harita için Leaflet kütüphanesi -->
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-
-<!-- pilot-side-panel içindeki butonlar arasına -->
-<button id="btn-show-map" class="glass-submit-btn" style="background:var(--neon-pink); color:#fff; display:none; margin-top: 10px;" onclick="showFlightOnMap()">📍 Show on Map</button>
-
-<!-- Ana container dışına veya sonuna eklenecek harita görünümü (gizli başlar) -->
-<div id="flight-map-container" class="hidden" style="position:fixed; top:50%; left:50%; transform:translate(-50%, -50%); width:80%; height:70%; background:#111; z-index:5000; border:2px solid var(--neon-cyan); border-radius:10px; display:flex; flex-direction:column;">
-    <div style="background:var(--neon-cyan); color:#000; padding:10px; font-weight:bold; display:flex; justify-content:space-between; align-items:center;">
-        <span>Flight Radar</span>
-        <button onclick="closeMap()" style="background:red; color:white; border:none; padding:5px 10px; cursor:pointer; border-radius:5px;">Close</button>
-    </div>
-    <div id="flight-map" style="flex-grow:1; width:100%;"></div>
-</div>
+            <button class="panel-close-btn" onclick="closeSidePanels()" aria-label="Close">&#x2715;</button>
         </div>
         
         <div class="card-customizer">
-            <label style="font-size:12px; color:gray;">Background Colors:</label>
+            <label style="font-size:12px; color:var(--text-muted);">Background Colors:</label>
             <div style="display: flex; gap: 10px; margin-top: 5px; margin-bottom:15px;">
                 <input type="color" id="cardColor1" value="#0f0c29" onchange="updateCardBg()">
                 <input type="color" id="cardColor2" value="#302b63" onchange="updateCardBg()">
@@ -168,92 +164,93 @@
                 <div class="pc-stat"><span class="lbl">Livery</span><span id="pc-livery">---</span></div>
                 <div class="pc-stat"><span class="lbl">Altitude</span><span id="pc-alt">--- ft</span></div>
                 <div class="pc-stat"><span class="lbl">Speed</span><span id="pc-spd">--- kts</span></div>
-                <div class="pc-stat"><span class="lbl">Server</span><span id="pc-srv" style="color:var(--neon-cyan);">---</span></div>
+                <div class="pc-stat" style="grid-column: span 2;"><span class="lbl">Server</span><span id="pc-srv" style="color:var(--neon-cyan);">---</span></div>
             </div>
 
-            <!-- CANLI İSTATİSTİKLER -->
             <div id="live-stats-container" class="live-stats-box hidden">
                 <div class="pc-stat"><span class="lbl">Grade</span><span id="stat-grade" style="color:gold;">-</span></div>
                 <div class="pc-stat"><span class="lbl">Flight Time</span><span id="stat-time">-</span></div>
                 <div class="pc-stat"><span class="lbl">Landings</span><span id="stat-landings">-</span></div>
             </div>
 
-            <!-- ROTA (WAYPOINTS) BÖLÜMÜ -->
-            <div id="active-flight-route" class="hidden" style="margin-top: 15px;">
+            <div id="active-flight-route" style="margin-top: 15px;">
                 <div style="display:flex; justify-content:space-between; background:rgba(255,255,255,0.05); padding:10px; border-radius:8px;">
-                    <div><span style="font-size:10px; color:gray;">DEP</span><br><strong id="pc-origin" style="color:var(--neon-cyan);">---</strong></div>
-                    <div><span style="font-size:10px; color:gray;">ARR</span><br><strong id="pc-dest" style="color:var(--neon-cyan);">---</strong></div>
+                    <div><span style="font-size:10px; color:var(--text-muted);">DEP</span><br><strong id="pc-origin" style="color:var(--neon-cyan);">---</strong></div>
+                    <div style="align-self:center; color:var(--text-muted); font-size:12px;">&#8594;</div>
+                    <div style="text-align:right;"><span style="font-size:10px; color:var(--text-muted);">ARR</span><br><strong id="pc-dest" style="color:var(--neon-cyan);">---</strong></div>
                 </div>
-                <button class="accordion-btn" onclick="toggleWaypoints()">📍 Show Waypoints ▾</button>
+                <button class="accordion-btn" onclick="toggleWaypoints()">Flight Plan Waypoints &#9662;</button>
                 <div id="waypoints-container" class="accordion-content">
-                    <ul id="pc-waypoints-list" style="list-style:none; padding:0; margin:0; font-size:12px; color:#ccc;"></ul>
+                    <ul id="pc-waypoints-list" style="list-style:none; padding:0; margin:0; font-size:12px; color:#ccc;">
+                        <li class="wp-item">No waypoints reported</li>
+                    </ul>
                 </div>
             </div>
 
             <div class="pc-watermark">OrbitLive Tracking System</div>
         </div>
         
-        <div style="display:flex; flex-direction:column; gap:10px; margin-top:20px;">
+        <div style="display:flex; flex-direction:column; gap:10px; margin-top:10px;">
+            <button id="btn-show-map" class="glass-submit-btn" style="background:var(--neon-pink); color:#fff; display:none;" onclick="showFlightOnMap()">Show on Live Radar</button>
             <button id="btn-load-stats" class="glass-submit-btn" style="background:rgba(255,255,255,0.1); color:#fff;" onclick="loadPilotStats()">Load Live Stats</button>
             <button class="glass-submit-btn" onclick="downloadPilotCard()">Export PNG</button>
         </div>
     </div>
 
-    <!-- PROFİL PANELİ -->
+    <!-- PROFILE SIDE PANEL -->
     <div id="profile-side-panel" class="side-panel">
         <div class="panel-header">
             <h2 style="margin:0; color:var(--neon-cyan);">My Profile</h2>
-            <button class="panel-close-btn" onclick="closeSidePanels()">&#x2715;</button>
+            <button class="panel-close-btn" onclick="closeSidePanels()" aria-label="Close">&#x2715;</button>
         </div>
         
         <div id="settings-view">
-            <p style="font-size:13px; color:gray;">Enter your Infinite Flight Username to see your stats.</p>
+            <p style="font-size:13px; color:var(--text-muted);">Enter your Infinite Flight Username to see your stats.</p>
             <input type="text" id="ifUsernameInput" class="search-input" style="width:100%; margin-bottom:15px;" placeholder="e.g. Cameron">
             <button class="glass-submit-btn" onclick="saveProfileSettings()">Save Profile</button>
         </div>
 
-        <!-- PROFİL VE UÇUŞ GEÇMİŞİ (LOGBOOK) PANELİ -->
-    <div id="profile-view" class="hidden">
-        <h2 id="prof-name" style="color:var(--neon-cyan); margin-bottom:5px;">Username</h2>
-        <div id="prof-va" style="color:var(--neon-pink); font-size:12px; font-weight:bold; margin-bottom:20px;">VA / VO</div>
-        
-        <div style="display:flex; justify-content:space-between; margin-bottom:15px; font-size:12px; color:gray;">
-            <div><strong style="color:#fff;">Grade:</strong> <span id="prof-grade">-</span></div>
-            <div><strong style="color:#fff;">Time:</strong> <span id="prof-time">-</span></div>
-        </div>
-        <div style="display:flex; justify-content:space-between; margin-bottom:25px; font-size:12px; color:gray;">
-            <div><strong style="color:#fff;">Landings:</strong> <span id="prof-landings">-</span></div>
-            <div><strong style="color:#fff;">ATC:</strong> <span id="prof-atc">-</span></div>
-        </div>
+        <div id="profile-view" class="hidden">
+            <h2 id="prof-name" style="color:var(--neon-cyan); margin-bottom:5px;">Username</h2>
+            <div id="prof-va" style="color:var(--neon-pink); font-size:12px; font-weight:bold; margin-bottom:20px;">VA / VO</div>
+            
+            <div style="display:flex; justify-content:space-between; margin-bottom:15px; font-size:12px; color:var(--text-muted);">
+                <div><strong style="color:#fff;">Grade:</strong> <span id="prof-grade">-</span></div>
+                <div><strong style="color:#fff;">Time:</strong> <span id="prof-time">-</span></div>
+            </div>
+            <div style="display:flex; justify-content:space-between; margin-bottom:25px; font-size:12px; color:var(--text-muted);">
+                <div><strong style="color:#fff;">Landings:</strong> <span id="prof-landings">-</span></div>
+                <div><strong style="color:#fff;">ATC Ops:</strong> <span id="prof-atc">-</span></div>
+            </div>
 
-        <h3 style="color:var(--neon-cyan); border-bottom:1px solid rgba(0,245,212,0.3); padding-bottom:5px; margin-bottom:15px; font-size:16px;">📚 Flight Logbook</h3>
-        
-        <!-- GEÇMİŞ UÇUŞLAR BURAYA GELECEK -->
-        <div id="prof-logbook" style="max-height:250px; overflow-y:auto; margin-bottom:20px; font-size:13px; padding-right:5px;">
-            <div style="color:gray; text-align:center;">Loading career data...</div>
-        </div>
+            <h3 style="color:var(--neon-cyan); border-bottom:1px solid rgba(0,245,212,0.3); padding-bottom:5px; margin-bottom:15px; font-size:16px;">Flight Logbook</h3>
+            
+            <div id="prof-logbook" style="max-height:250px; overflow-y:auto; margin-bottom:20px; font-size:13px; padding-right:5px;">
+                <div style="color:var(--text-muted); text-align:center;">Loading career data...</div>
+            </div>
 
-        <button class="glass-submit-btn" onclick="logoutProfile()" style="width:100%; border-color:#FF3366; color:#FF3366;">Log Out</button>
+            <button class="glass-submit-btn" onclick="logoutProfile()" style="width:100%; background:transparent; border:1px solid #FF3366; color:#FF3366;">Log Out</button>
+        </div>
     </div>
-    </div>
-    <!-- VA DETAY PANELİ -->
+
+    <!-- VA DETAIL SIDE PANEL -->
     <div id="va-side-panel" class="side-panel">
         <div class="panel-header">
             <h2 id="va-panel-title" style="margin:0; color:var(--neon-cyan);">VA Details</h2>
-            <button class="panel-close-btn" onclick="closeSidePanels()">&#x2715;</button>
+            <button class="panel-close-btn" onclick="closeSidePanels()" aria-label="Close">&#x2715;</button>
         </div>
         
-        <div style="margin-bottom:20px; font-size:13px; color:gray;">
-            Virtual Organization Live Overview & Statistics
+        <div style="margin-bottom:20px; font-size:13px; color:var(--text-muted);">
+            Virtual Organization Live Overview &amp; Statistics
         </div>
 
         <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:20px;">
             <div style="background:rgba(255,255,255,0.05); padding:12px; border-radius:8px;">
-                <span style="font-size:10px; color:gray;">Active Flights</span><br>
+                <span style="font-size:10px; color:var(--text-muted);">Active Flights</span><br>
                 <strong id="va-stat-flights" style="font-size:18px; color:var(--neon-cyan);">0</strong>
             </div>
             <div style="background:rgba(255,255,255,0.05); padding:12px; border-radius:8px;">
-                <span style="font-size:10px; color:gray;">Unique Pilots</span><br>
+                <span style="font-size:10px; color:var(--text-muted);">Unique Pilots</span><br>
                 <strong id="va-stat-pilots" style="font-size:18px; color:var(--neon-pink);">0</strong>
             </div>
         </div>
@@ -264,14 +261,23 @@
         </div>
 
         <div style="background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.08); padding:12px; border-radius:8px; margin-bottom:20px;">
-            <span style="font-size:10px; color:gray; text-transform:uppercase;">Top Active Pilot (Most Flights)</span><br>
+            <span style="font-size:10px; color:var(--text-muted); text-transform:uppercase;">Top Active Pilot (Most Flights)</span><br>
             <strong id="va-top-pilot" style="font-size:14px; color:#00FF00;">-</strong>
         </div>
 
         <h3 style="color:var(--neon-cyan); border-bottom:1px solid rgba(0,245,212,0.3); padding-bottom:5px; margin-bottom:15px; font-size:16px;">Active Pilots in Air</h3>
-        <div id="va-pilots-list" style="max-height:300px; overflow-y:auto; display:flex; flexDirection:column; gap:8px;">
-            <div style="color:gray; text-align:center;">Loading pilots...</div>
+        <div id="va-pilots-list" style="max-height:300px; overflow-y:auto; display:flex; flex-direction:column; gap:8px;">
+            <div style="color:var(--text-muted); text-align:center;">Loading pilots...</div>
         </div>
+    </div>
+
+    <!-- FLIGHT RADAR MODAL (OUTSIDE SIDE PANELS) -->
+    <div id="flight-map-container" class="map-modal hidden">
+        <div class="map-modal-header">
+            <span id="map-modal-title">Flight Radar</span>
+            <button onclick="closeMap()" class="map-close-btn">Close</button>
+        </div>
+        <div id="flight-map" class="map-canvas"></div>
     </div>
 
     <div id="panel-overlay" class="panel-overlay" onclick="closeSidePanels()"></div>
