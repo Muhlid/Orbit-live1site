@@ -3,13 +3,14 @@ const IF_V3_BASE = "https://api.infiniteflight.com/public/v3";
 const IF_V2_BASE = "https://api.infiniteflight.com/public/v2";
 const IF_TOKEN_URL = "https://api.infiniteflight.com/auth/v2/connect/token";
 
-const CACHE_DURATION_MS = 4.5 * 60 * 1000;
+const CACHE_DURATION_MS = 20 * 1000; // 20s live telemetry cache
+const ROUTE_CACHE_MS = 5 * 60 * 1000; // 5m route plan cache
 const ORG_CACHE_TTL_MS = 90 * 1000;
 
 let s2sTokenCache = { token: null, expiresAt: 0 };
 let mainCache = { timestamp: 0, payload: null };
 let routeCache = new Map();
-let aircraftMapCache = { timestamp: 0, map: {} };
+let aircraftMapCache = { timestamp: 0, map: {}, liveryMap: {} };
 
 const GLOBAL_AIRPORTS = {
     KJFK: [40.6413, -73.7781], KLAX: [33.9416, -118.4085], EGLL: [51.4700, -0.4543],
@@ -107,31 +108,37 @@ async function getServerV3Token() {
 async function ifPublicFetch(path, options = {}) {
     const v3Token = await getServerV3Token();
     if (v3Token) {
-        const res = await fetch(`${IF_V3_BASE}${path}`, {
-            ...options,
-            headers: {
-                "Accept": "application/json",
-                "Content-Type": "application/json",
-                "Authorization": `Bearer ${v3Token}`,
-                ...(options.headers || {})
-            }
-        });
-        if (res.ok) return res.json();
+        try {
+            const res = await fetch(`${IF_V3_BASE}${path}`, {
+                ...options,
+                headers: {
+                    "Accept": "application/json",
+                    "Content-Type": "application/json",
+                    "Authorization": `Bearer ${v3Token}`,
+                    ...(options.headers || {})
+                }
+            });
+            if (res.ok) return res.json();
+        } catch (e) {}
     }
 
     const legacyKey = process.env.IF_API_KEY;
     if (!legacyKey) return null;
     const sep = path.includes("?") ? "&" : "?";
-    const resV2 = await fetch(`${IF_V2_BASE}${path}${sep}apikey=${encodeURIComponent(legacyKey)}`, {
-        ...options,
-        headers: {
-            "Accept": "application/json",
-            "Content-Type": "application/json",
-            ...(options.headers || {})
-        }
-    });
-    if (!resV2.ok) return null;
-    return resV2.json();
+    try {
+        const resV2 = await fetch(`${IF_V2_BASE}${path}${sep}apikey=${encodeURIComponent(legacyKey)}`, {
+            ...options,
+            headers: {
+                "Accept": "application/json",
+                "Content-Type": "application/json",
+                ...(options.headers || {})
+            }
+        });
+        if (!resV2.ok) return null;
+        return resV2.json();
+    } catch (e) {
+        return null;
+    }
 }
 
 async function ifUserV3Fetch(path, userToken) {
@@ -147,18 +154,31 @@ async function ifUserV3Fetch(path, userToken) {
     return { ok: res.ok, status, data: json };
 }
 
-async function getAircraftNames() {
+async function getAircraftAndLiveries() {
     if (Date.now() - aircraftMapCache.timestamp < 3600 * 1000 && Object.keys(aircraftMapCache.map).length > 0) {
-        return aircraftMapCache.map;
+        return aircraftMapCache;
     }
-    const data = await ifPublicFetch("/aircraft");
-    if (data && Array.isArray(data.result)) {
-        const map = {};
-        data.result.forEach(ac => { map[ac.id] = ac.name; });
-        aircraftMapCache = { timestamp: Date.now(), map };
-        return map;
+    const [acData, livData] = await Promise.all([
+        ifPublicFetch("/aircraft"),
+        ifPublicFetch("/aircraft/liveries")
+    ]);
+
+    const map = {};
+    const liveryMap = {};
+
+    if (acData && Array.isArray(acData.result)) {
+        acData.result.forEach(ac => { map[ac.id] = ac.name; });
     }
-    return aircraftMapCache.map;
+    if (livData && Array.isArray(livData.result)) {
+        livData.result.forEach(liv => {
+            if (liv.id) liveryMap[liv.id] = liv.name || liv.liveryName;
+        });
+    }
+
+    if (Object.keys(map).length > 0) {
+        aircraftMapCache = { timestamp: Date.now(), map, liveryMap };
+    }
+    return aircraftMapCache;
 }
 
 function parseFlightPlanObj(fpInfo) {
@@ -341,7 +361,7 @@ export default async function handler(req, res) {
             }
 
             const orgs = (orgsResp.data && Array.isArray(orgsResp.data.result)) ? orgsResp.data.result : [];
-            const acMap = await getAircraftNames();
+            const { map: acMap } = await getAircraftAndLiveries();
             const enrichedOrgs = [];
 
             for (const org of orgs.slice(0, 2)) {
@@ -404,7 +424,7 @@ export default async function handler(req, res) {
 
             items.forEach(it => {
                 const cached = routeCache.get(it.flightId);
-                if (cached && Date.now() - cached.updatedAt < CACHE_DURATION_MS) {
+                if (cached && Date.now() - cached.updatedAt < ROUTE_CACHE_MS) {
                     results.push({ flightId: it.flightId, ...cached });
                 } else if (it.sessionId && it.flightId) {
                     if (!bySession[it.sessionId]) bySession[it.sessionId] = [];
@@ -481,9 +501,9 @@ export default async function handler(req, res) {
             return res.status(200).json(mainCache.payload);
         }
 
-        const [sessionsData, acMap] = await Promise.all([
+        const [sessionsData, catalog] = await Promise.all([
             ifPublicFetch("/sessions"),
-            getAircraftNames()
+            getAircraftAndLiveries()
         ]);
 
         const sessions = (sessionsData && Array.isArray(sessionsData.result)) ? sessionsData.result : [];
@@ -526,8 +546,8 @@ export default async function handler(req, res) {
                         ...f,
                         sessionId: srv.id,
                         serverName: srv.name,
-                        aircraftName: acMap[f.aircraftId] || "Unknown Aircraft",
-                        liveryName: f.liveryName || "Standard",
+                        aircraftName: catalog.map[f.aircraftId] || "Unknown Aircraft",
+                        liveryName: catalog.liveryMap[f.liveryId] || f.liveryName || "Standard",
                         originAirport: origin,
                         destinationAirport: dest,
                         waypoints: cachedRoute ? cachedRoute.waypoints : [],
@@ -548,7 +568,9 @@ export default async function handler(req, res) {
         }));
 
         const payload = { result: allFlights, atc: allAtc, cachedAt: Date.now() };
-        mainCache = { timestamp: Date.now(), payload };
+        if (allFlights.length > 0 || allAtc.length > 0) {
+            mainCache = { timestamp: Date.now(), payload };
+        }
         return res.status(200).json(payload);
 
     } catch (err) {
