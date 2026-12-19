@@ -1,12 +1,11 @@
 const API_URL = "https://orbtlive.vercel.app/api/flights";
-const CACHE_TTL_MS = 4.5 * 60 * 1000; // 4.5 dakika önbellek süresi
+const CACHE_TTL_MS = 4.5 * 60 * 1000;
 const CACHE_KEYS = {
-    MAIN: "orbitlive_cache_main_v3",
-    ROUTES: "orbitlive_cache_routes_v3",
+    MAIN: "orbitlive_cache_main_v4",
+    ROUTES: "orbitlive_cache_routes_v4",
     PROFILE_PREFIX: "orbitlive_cache_prof_"
 };
 
-// Popüler havalimanı koordinatları (Kalan mesafe NM hesabı ve AI Planner için)
 const AIRPORT_COORDS = {
     KJFK: [40.6413, -73.7781], KLAX: [33.9416, -118.4085], EGLL: [51.4700, -0.4543],
     OMDB: [25.2532, 55.3657], EDDF: [50.0379, 8.5622], RJTT: [35.5494, 139.7798],
@@ -28,8 +27,8 @@ let sortAsc = true;
 let currentSelectedFlight = null;
 let searchTimeout = null;
 let leafletMap = null;
-let routeScannerRunning = false;
 let currentGeneratedPlan = null;
+let visibleFlightLimit = 100; // DOM kasmasını önlemek için sayfalama limiti
 
 function showToast(msg) {
     const el = document.getElementById("toast-banner");
@@ -113,14 +112,13 @@ function updateCacheTimerUI() {
 
 setInterval(updateCacheTimerUI, 1000);
 
-// AKILLI KİLİTLİ YENİLEME BUTONU: Süre dolmadıysa API'ye istek atmaz, önbellekten yeniler
 function smartRefreshData() {
     const cached = getCache(CACHE_KEYS.MAIN);
     if (cached && cached.data) {
         const remainingSec = Math.ceil((CACHE_TTL_MS - (Date.now() - cached.timestamp)) / 1000);
         const min = Math.floor(remainingSec / 60);
         const sec = remainingSec % 60;
-        applyFlightPayload(cached.data, false);
+        applyFlightPayload(cached.data);
         showToast(`Cache active — next live sync available in ${min}m ${sec}s`);
         return;
     }
@@ -133,7 +131,7 @@ async function fetchFlightData(forceRefresh = false) {
     if (!forceRefresh) {
         const cached = getCache(CACHE_KEYS.MAIN);
         if (cached && cached.data) {
-            applyFlightPayload(cached.data, true);
+            applyFlightPayload(cached.data);
             updateCacheTimerUI();
             return;
         }
@@ -144,14 +142,14 @@ async function fetchFlightData(forceRefresh = false) {
         if (!res.ok) return;
         const data = await res.json();
         setCache(CACHE_KEYS.MAIN, data);
-        applyFlightPayload(data, true);
+        applyFlightPayload(data);
         updateCacheTimerUI();
     } catch (e) {
         console.error("Fetch Error:", e);
     }
 }
 
-function applyFlightPayload(data, allowRouteScan) {
+function applyFlightPayload(data) {
     if (Array.isArray(data.result)) flightsData = data.result;
     if (Array.isArray(data.atc)) atcData = data.atc;
 
@@ -166,9 +164,7 @@ function applyFlightPayload(data, allowRouteScan) {
             if (savedRoutes[f.flightId].destCoords) {
                 f.destCoords = savedRoutes[f.flightId].destCoords;
             }
-        } else {
-            if (!f.originAirport) f.originAirport = "Loading";
-            if (!f.destinationAirport) f.destinationAirport = "Loading";
+            f._planFetched = true;
         }
     });
 
@@ -181,89 +177,10 @@ function applyFlightPayload(data, allowRouteScan) {
 
     if (flightsData.length > 0) {
         checkAutoPirep(flightsData);
-        if (allowRouteScan) {
-            fillTrendsInBackground();
-        }
     }
 }
 
-// --- ARKA PLAN ROTA TARAYICISI ---
-async function fillTrendsInBackground() {
-    if (routeScannerRunning) return;
-    routeScannerRunning = true;
-
-    try {
-        const routeCache = getCache(CACHE_KEYS.ROUTES);
-        const savedRoutes = (routeCache && routeCache.data) ? routeCache.data : {};
-
-        const missingRoutes = flightsData
-            .filter(f => (!f.originAirport || f.originAirport === "Loading" || f.originAirport === "N/A") && f.sessionId && f.flightId)
-            .slice(0, 40);
-
-        if (missingRoutes.length === 0) {
-            routeScannerRunning = false;
-            return;
-        }
-
-        const payload = missingRoutes.map(f => ({ sessionId: f.sessionId, flightId: f.flightId }));
-
-        const res = await fetch(`${API_URL}?action=batch_routes`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(payload)
-        });
-        if (!res.ok) {
-            routeScannerRunning = false;
-            return;
-        }
-        const updates = await res.json();
-
-        if (Array.isArray(updates)) {
-            updates.forEach(u => {
-                const origin = u.origin || "N/A";
-                const dest = u.dest || "N/A";
-                const wps = Array.isArray(u.waypoints) ? u.waypoints : [];
-                let destCoords = u.destCoords || null;
-
-                if (!destCoords && wps.length > 0) {
-                    const lastWp = wps[wps.length - 1];
-                    if (lastWp && lastWp.latitude != null && lastWp.longitude != null) {
-                        destCoords = [parseFloat(lastWp.latitude), parseFloat(lastWp.longitude)];
-                    }
-                }
-
-                savedRoutes[u.flightId] = { origin, dest, waypoints: wps, destCoords };
-
-                const flt = flightsData.find(f => f.flightId === u.flightId);
-                if (flt) {
-                    flt.originAirport = origin;
-                    flt.destinationAirport = dest;
-                    flt.waypoints = wps;
-                    if (destCoords) flt.destCoords = destCoords;
-                }
-            });
-            setCache(CACHE_KEYS.ROUTES, savedRoutes);
-            updateTrendingWidget();
-            if (activeTab === "leaderboard") renderLeaderboard(document.getElementById("globalSearch").value.toLowerCase());
-
-            if (currentSelectedFlight) {
-                const updatedSel = flightsData.find(f => f.flightId === currentSelectedFlight.flightId);
-                if (updatedSel) updatePilotCardRouteUI(updatedSel);
-            }
-        }
-    } catch (e) {
-        console.error("Route scan failed:", e);
-    } finally {
-        routeScannerRunning = false;
-    }
-
-    const remaining = flightsData.filter(f => f.originAirport === "Loading" && f.sessionId && f.flightId);
-    if (remaining.length > 0) {
-        setTimeout(() => fillTrendsInBackground(), 2000);
-    }
-}
-
-// --- TEKİL UÇUŞ PLANI ÇEKİCİ (PİLOT KARTI AÇILDIĞINDA ANINDA ÇEKER) ---
+// --- TEKİL UÇUŞ PLANI ÇEKİCİ (SADECE PİLOT KARTI AÇILDIĞINDA ÇALIŞIR - SIFIR KASMA) ---
 async function fetchSingleFlightPlan(flight) {
     if (!flight || !flight.sessionId || !flight.flightId) return;
     try {
@@ -272,10 +189,11 @@ async function fetchSingleFlightPlan(flight) {
         const updates = await res.json();
         if (Array.isArray(updates) && updates.length > 0) {
             const u = updates[0];
-            flight.originAirport = u.origin || "N/A";
-            flight.destinationAirport = u.dest || "N/A";
+            if (u.origin && u.origin !== "N/A") flight.originAirport = u.origin;
+            if (u.dest && u.dest !== "N/A") flight.destinationAirport = u.dest;
             flight.waypoints = Array.isArray(u.waypoints) ? u.waypoints : [];
             flight.destCoords = u.destCoords || null;
+            flight._planFetched = true;
 
             if (!flight.destCoords && flight.waypoints.length > 0) {
                 const lastWp = flight.waypoints[flight.waypoints.length - 1];
@@ -287,8 +205,8 @@ async function fetchSingleFlightPlan(flight) {
             const routeCache = getCache(CACHE_KEYS.ROUTES);
             const savedRoutes = (routeCache && routeCache.data) ? routeCache.data : {};
             savedRoutes[flight.flightId] = {
-                origin: flight.originAirport,
-                dest: flight.destinationAirport,
+                origin: flight.originAirport || "N/A",
+                dest: flight.destinationAirport || "N/A",
                 waypoints: flight.waypoints,
                 destCoords: flight.destCoords || null
             };
@@ -305,7 +223,11 @@ async function fetchSingleFlightPlan(flight) {
 }
 
 fetchFlightData(false);
-setInterval(() => fetchFlightData(false), 30000);
+setInterval(() => {
+    if (!getCache(CACHE_KEYS.MAIN)) {
+        fetchFlightData(true);
+    }
+}, 15000);
 
 function updateAtcBadges() {
     const exp = atcData.filter(a => (a.serverName || "").toLowerCase().includes("expert")).length;
@@ -326,11 +248,11 @@ function toggleMobileTrends() {
 
 function switchTab(tabId, btnEl) {
     activeTab = tabId;
+    visibleFlightLimit = 100;
     document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
     document.querySelectorAll(".tab-content").forEach(c => c.classList.remove("active"));
     if (btnEl) btnEl.classList.add("active");
 
-    // Mobilde uçuş listesi dışındaki sekmelerde Live Trends yer kaplamasın
     const sidebar = document.getElementById("trends-sidebar");
     if (sidebar) {
         if (tabId === "atc" || tabId === "leaderboard" || tabId === "planner") {
@@ -362,13 +284,13 @@ function updateTrendingWidget() {
         }
 
         const orig = (f.originAirport || "").trim().toUpperCase();
-        if (orig && orig !== "N/A" && orig !== "LOADING" && orig !== "UNKNOWN" && orig.length >= 3) {
+        if (orig && orig !== "N/A" && orig !== "LOADING" && orig !== "UNKNOWN" && orig.length === 4) {
             if (!airportTraffic[orig]) airportTraffic[orig] = { dep: 0, arr: 0 };
             airportTraffic[orig].dep++;
         }
 
         const dest = (f.destinationAirport || "").trim().toUpperCase();
-        if (dest && dest !== "N/A" && dest !== "LOADING" && dest !== "UNKNOWN" && dest.length >= 3) {
+        if (dest && dest !== "N/A" && dest !== "LOADING" && dest !== "UNKNOWN" && dest.length === 4) {
             if (!airportTraffic[dest]) airportTraffic[dest] = { dep: 0, arr: 0 };
             airportTraffic[dest].arr++;
         }
@@ -378,7 +300,6 @@ function updateTrendingWidget() {
         .sort((a, b) => b[1] - a[1])
         .slice(0, 4);
 
-    // Sadece gerçek kalkış veya varışı olan meydanları göster (0 DEP / 0 ARR döngüsünü önler)
     const topAirports = Object.entries(airportTraffic)
         .map(([icao, stats]) => ({ icao, dep: stats.dep, arr: stats.arr, total: stats.dep + stats.arr }))
         .filter(a => a.total > 0)
@@ -407,8 +328,8 @@ function updateTrendingWidget() {
             mobileSummary.innerText = `Top: ${topAirports[0].icao} (${topAirports[0].dep} DEP / ${topAirports[0].arr} ARR)`;
         }
     } else {
-        aptEl.innerHTML = `<li><span class="muted">Scanning active flight plans...</span></li>`;
-        if (mobileSummary) mobileSummary.innerText = "Scanning routes...";
+        aptEl.innerHTML = `<li><span class="muted">No terminal traffic detected</span></li>`;
+        if (mobileSummary) mobileSummary.innerText = "Tap to view";
     }
 }
 
@@ -426,7 +347,15 @@ function setSort(col) {
 
 function handleSearch() {
     clearTimeout(searchTimeout);
-    searchTimeout = setTimeout(() => { renderActiveTab(); }, 250);
+    searchTimeout = setTimeout(() => {
+        visibleFlightLimit = 100;
+        renderActiveTab();
+    }, 250);
+}
+
+function loadMoreFlights() {
+    visibleFlightLimit += 150;
+    renderActiveTab();
 }
 
 function renderActiveTab() {
@@ -468,8 +397,9 @@ function renderFlightsTable(serverFilter, searchTerm) {
         return;
     }
 
+    const slice = filtered.slice(0, visibleFlightLimit);
     const fragment = document.createDocumentFragment();
-    filtered.forEach(f => {
+    slice.forEach(f => {
         const tr = document.createElement("tr");
         tr.onclick = () => openPilotCard(f);
         tr.innerHTML = `
@@ -483,6 +413,13 @@ function renderFlightsTable(serverFilter, searchTerm) {
         `;
         fragment.appendChild(tr);
     });
+
+    if (filtered.length > visibleFlightLimit) {
+        const moreTr = document.createElement("tr");
+        moreTr.innerHTML = `<td colspan="7" style="text-align:center; padding:14px;"><button class="icon-btn" onclick="loadMoreFlights()">Show More (${slice.length} / ${filtered.length})</button></td>`;
+        fragment.appendChild(moreTr);
+    }
+
     tbody.innerHTML = "";
     tbody.appendChild(fragment);
 }
@@ -561,7 +498,6 @@ function toggleAtcAccordion(uniqueKey) {
     el.style.display = (el.style.display === "none") ? "flex" : "none";
 }
 
-// CORS UYUMLU METAR ÇEKİCİ
 async function fetchRealMetar(icao) {
     const cleanIcao = (icao || "").trim().toUpperCase();
     if (cleanIcao.length !== 4) return "Invalid ICAO code.";
@@ -763,13 +699,23 @@ function approveAndSendToSimbrief() {
     window.open(sbUrl, "_blank", "noopener,noreferrer");
 }
 
-// --- VO LEADERBOARD (ATC BONUS + HUB DOMINANCE + RIVALRY ALERT + EXPORTABLE VA CARD) ---
+// --- VO LEADERBOARD (ATC OPS + HUB DOMINANCE + RIVALRY ALERT) ---
 function renderLeaderboard(searchTerm) {
-    const activeAtcAirports = new Set(
-        atcData
-            .filter(a => a.type !== 6 && a.airportName && a.airportName.length === 4)
-            .map(a => a.airportName.toUpperCase())
-    );
+    // Aktif ATC meydanlarının koordinat haritasını oluştur (Sadece meydan adına değil, aktif ATC hava sahasına yakınlığa da bakar)
+    const activeAtcPoints = [];
+    const activeAtcIcaos = new Set();
+
+    atcData.forEach(a => {
+        if (a.type !== 6 && a.airportName && a.airportName.length === 4) {
+            const icao = a.airportName.toUpperCase();
+            activeAtcIcaos.add(icao);
+            if (a.latitude != null && a.longitude != null) {
+                activeAtcPoints.push({ icao, lat: Number(a.latitude), lon: Number(a.longitude) });
+            } else if (AIRPORT_COORDS[icao]) {
+                activeAtcPoints.push({ icao, lat: AIRPORT_COORDS[icao][0], lon: AIRPORT_COORDS[icao][1] });
+            }
+        }
+    });
 
     const voMap = {};
     const hubCounts = {};
@@ -788,12 +734,26 @@ function renderLeaderboard(searchTerm) {
         const orig = (flight.originAirport || "").toUpperCase();
         const dest = (flight.destinationAirport || "").toUpperCase();
 
-        if (activeAtcAirports.has(orig) || activeAtcAirports.has(dest)) {
+        let inAtcAirspace = activeAtcIcaos.has(orig) || activeAtcIcaos.has(dest);
+
+        // Eğer FPL meydanı ATC ile eşleşmediyse uçağın canlı koordinatını aktif ATC meydanlarıyla karşılaştır (35 NM)
+        if (!inAtcAirspace && flight.latitude != null && flight.longitude != null) {
+            const fLat = Number(flight.latitude);
+            const fLon = Number(flight.longitude);
+            for (let i = 0; i < activeAtcPoints.length; i++) {
+                if (calculateDistanceNM(fLat, fLon, activeAtcPoints[i].lat, activeAtcPoints[i].lon) <= 35) {
+                    inAtcAirspace = true;
+                    break;
+                }
+            }
+        }
+
+        if (inAtcAirspace) {
             voMap[vo].atcOps++;
         }
 
         [orig, dest].forEach(icao => {
-            if (icao && icao.length === 4 && icao !== "LOAD") {
+            if (icao && icao.length === 4 && icao !== "N/A") {
                 if (!hubCounts[icao]) hubCounts[icao] = {};
                 hubCounts[icao][vo] = (hubCounts[icao][vo] || 0) + 1;
             }
@@ -846,7 +806,7 @@ function renderLeaderboard(searchTerm) {
     }
 
     const fragment = document.createDocumentFragment();
-    scoredVOs.forEach((entry) => {
+    scoredVOs.slice(0, 100).forEach((entry) => {
         let rankStr = `${entry.rank}.`;
         if (entry.rank === 1) rankStr = `<span class="medal-1">1st</span>`;
         if (entry.rank === 2) rankStr = `<span class="medal-2">2nd</span>`;
@@ -863,7 +823,7 @@ function renderLeaderboard(searchTerm) {
             <td style="color:var(--neon-cyan); font-weight:bold;">${entry.name} ${hubBadgeHtml} &#9662;</td>
             <td>${entry.flights}</td>
             <td>${entry.pilots}</td>
-            <td style="color:#00FF00;">${entry.atcOps}</td>
+            <td style="color:#00FF00; font-weight:bold;">${entry.atcOps}</td>
             <td style="color:var(--neon-pink); font-weight:bold; font-size:15px;">${entry.score} Pts</td>
         `;
         fragment.appendChild(tr);
@@ -902,7 +862,7 @@ function openVADetails(entry) {
 
     const listDiv = document.getElementById("va-pilots-list");
     if (entry.flightsList && entry.flightsList.length > 0) {
-        listDiv.innerHTML = entry.flightsList.map(f => `
+        listDiv.innerHTML = entry.flightsList.slice(0, 60).map(f => `
             <div style="background:rgba(0,0,0,0.4); padding:10px; border-radius:6px; border:1px solid rgba(255,255,255,0.08); display:flex; justify-content:space-between; align-items:center;">
                 <div>
                     <strong style="color:var(--neon-cyan);">${f.callsign}</strong><br>
@@ -971,9 +931,15 @@ function openPilotCard(f) {
 
     updatePilotCardRouteUI(f);
 
-    if (!f.originAirport || f.originAirport === "Loading" || f.originAirport === "N/A") {
+    if (!f._planFetched) {
+        document.getElementById("pc-origin").innerText = f.originAirport && f.originAirport !== "N/A" ? f.originAirport : "Loading...";
+        document.getElementById("pc-dest").innerText = f.destinationAirport && f.destinationAirport !== "N/A" ? f.destinationAirport : "Loading...";
         document.getElementById("pc-waypoints-list").innerHTML = `<li class="wp-item">Fetching flight plan...</li>`;
-        fetchSingleFlightPlan(f);
+        fetchSingleFlightPlan(f).then(() => {
+            if (currentSelectedFlight && currentSelectedFlight.flightId === f.flightId) {
+                updatePilotCardRouteUI(f);
+            }
+        });
     }
 
     document.getElementById("live-stats-container").classList.add("hidden");
@@ -1159,7 +1125,7 @@ function downloadPilotCard() {
     });
 }
 
-// --- PROFILE PANEL (4.5 DK ÖNBELLEKLİ & SIMBRIEF ID) ---
+// --- PROFILE PANEL ---
 function openSettingsPanel() {
     openPanel("profile-side-panel");
     const savedUser = localStorage.getItem("if_username");
