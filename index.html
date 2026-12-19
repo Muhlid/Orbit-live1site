@@ -58,7 +58,7 @@
             
             <div class="trend-section" style="margin-top: 18px;">
                 <span class="trend-label">Busiest Airports (DEP / ARR)</span>
-                <ul id="trend-airports" class="trend-list"><li><span class="muted">Scanning routes...</span></li></ul>
+                <ul id="trend-airports" class="trend-list"><li><span class="muted">Scanning airport traffic...</span></li></ul>
             </div>
         </aside>
 
@@ -103,7 +103,7 @@
             <div id="tab-planner" class="tab-content">
                 <div class="table-container planner-box">
                     <h2 style="color:var(--neon-cyan); margin-top:0; margin-bottom:10px;">AI Dispatch &amp; Route Planner</h2>
-                    <p style="color:var(--text-muted); font-size:14px; margin-bottom:25px;">Analyzing active ATC networks and real-time NOAA aviation weather to generate an optimal route.</p>
+                    <p style="color:var(--text-muted); font-size:14px; margin-bottom:25px;">Analyzing active ATC networks and live aviation weather to generate an optimal route.</p>
                     
                     <button class="glass-submit-btn planner-btn" onclick="generateFlightBriefing()">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="3 11 22 2 13 21 11 13 3 11"></polygon></svg>
@@ -182,7 +182,7 @@
                 <button class="accordion-btn" onclick="toggleWaypoints()">Flight Plan Waypoints &#9662;</button>
                 <div id="waypoints-container" class="accordion-content">
                     <ul id="pc-waypoints-list" style="list-style:none; padding:0; margin:0; font-size:12px; color:#ccc;">
-                        <li class="wp-item">No waypoints reported</li>
+                        <li class="wp-item">Fetching flight plan...</li>
                     </ul>
                 </div>
             </div>
@@ -205,27 +205,40 @@
         </div>
         
         <div id="settings-view">
-            <p style="font-size:13px; color:var(--text-muted);">Enter your Infinite Flight Username to see your stats.</p>
-            <input type="text" id="ifUsernameInput" class="search-input" style="width:100%; margin-bottom:15px;" placeholder="e.g. Cameron">
+            <label style="font-size:12px; color:var(--text-muted); display:block; margin-bottom:6px;">Infinite Flight Username</label>
+            <input type="text" id="ifUsernameInput" class="search-input" style="width:100%; margin-bottom:14px;" placeholder="e.g. Cameron">
+
+            <label style="font-size:12px; color:var(--text-muted); display:block; margin-bottom:6px;">SimBrief Username / Pilot ID (Optional)</label>
+            <input type="text" id="simbriefIdInput" class="search-input" style="width:100%; margin-bottom:16px;" placeholder="e.g. 123456 or SimBrief Username">
+
             <button class="glass-submit-btn" onclick="saveProfileSettings()">Save Profile</button>
         </div>
 
         <div id="profile-view" class="hidden">
             <h2 id="prof-name" style="color:var(--neon-cyan); margin-bottom:5px;">Username</h2>
-            <div id="prof-va" style="color:var(--neon-pink); font-size:12px; font-weight:bold; margin-bottom:20px;">VA / VO</div>
+            <div id="prof-va" style="color:var(--neon-pink); font-size:12px; font-weight:bold; margin-bottom:8px;">VA / VO</div>
+            <div id="prof-sb-badge" style="font-size:11px; color:var(--text-muted); margin-bottom:18px;"></div>
             
-            <div style="display:flex; justify-content:space-between; margin-bottom:15px; font-size:12px; color:var(--text-muted);">
+            <div style="display:flex; justify-content:space-between; margin-bottom:12px; font-size:12px; color:var(--text-muted);">
                 <div><strong style="color:#fff;">Grade:</strong> <span id="prof-grade">-</span></div>
                 <div><strong style="color:#fff;">Time:</strong> <span id="prof-time">-</span></div>
             </div>
-            <div style="display:flex; justify-content:space-between; margin-bottom:25px; font-size:12px; color:var(--text-muted);">
+            <div style="display:flex; justify-content:space-between; margin-bottom:20px; font-size:12px; color:var(--text-muted);">
                 <div><strong style="color:#fff;">Landings:</strong> <span id="prof-landings">-</span></div>
                 <div><strong style="color:#fff;">ATC Ops:</strong> <span id="prof-atc">-</span></div>
             </div>
 
+            <div style="background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.08); padding:10px; border-radius:8px; margin-bottom:18px;">
+                <label style="font-size:11px; color:var(--text-muted); display:block; margin-bottom:5px;">SimBrief ID / Username</label>
+                <div style="display:flex; gap:6px;">
+                    <input type="text" id="profSimbriefEdit" class="search-input" style="flex:1; width:auto; padding:7px 10px; font-size:12px;" placeholder="Enter SimBrief ID">
+                    <button class="icon-btn" style="padding:7px 12px; font-size:12px;" onclick="updateSimbriefOnly()">Save</button>
+                </div>
+            </div>
+
             <h3 style="color:var(--neon-cyan); border-bottom:1px solid rgba(0,245,212,0.3); padding-bottom:5px; margin-bottom:15px; font-size:16px;">Flight Logbook</h3>
             
-            <div id="prof-logbook" style="max-height:250px; overflow-y:auto; margin-bottom:20px; font-size:13px; padding-right:5px;">
+            <div id="prof-logbook" style="max-height:230px; overflow-y:auto; margin-bottom:20px; font-size:13px; padding-right:5px;">
                 <div style="color:var(--text-muted); text-align:center;">Loading career data...</div>
             </div>
 
@@ -271,7 +284,7 @@
         </div>
     </div>
 
-    <!-- FLIGHT RADAR MODAL (OUTSIDE SIDE PANELS) -->
+    <!-- FLIGHT RADAR MODAL -->
     <div id="flight-map-container" class="map-modal hidden">
         <div class="map-modal-header">
             <span id="map-modal-title">Flight Radar</span>
