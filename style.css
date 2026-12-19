@@ -578,3 +578,172 @@ body, html { margin: 0; padding: 0; min-height: 100vh; background-color: var(--b
     .map-modal { width: 95%; height: 80%; }
     .planner-box { padding: 20px 15px; }
 }
+/* --- LIVE ORGANIZATIONS & OAUTH2 STYLES --- */
+.v3-pill {
+    font-size: 10px;
+    background: rgba(0, 245, 212, 0.15);
+    color: var(--neon-cyan);
+    border: 1px solid rgba(0, 245, 212, 0.35);
+    padding: 2px 7px;
+    border-radius: 10px;
+    vertical-align: middle;
+    margin-left: 6px;
+}
+
+.orgs-panel {
+    padding: 20px;
+}
+
+.orgs-header-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+}
+
+.org-sync-btn {
+    width: auto !important;
+    padding: 8px 16px !important;
+    font-size: 12px !important;
+}
+
+.org-card {
+    background: rgba(0, 0, 0, 0.38);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 14px;
+    padding: 18px;
+    margin-bottom: 18px;
+}
+
+.org-card-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 10px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    padding-bottom: 12px;
+    margin-bottom: 14px;
+}
+
+.org-role-badge {
+    background: rgba(255, 0, 127, 0.18);
+    color: var(--neon-pink);
+    border: 1px solid rgba(255, 0, 127, 0.4);
+    padding: 4px 10px;
+    border-radius: 20px;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.org-sub-tabs {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 14px;
+    flex-wrap: wrap;
+}
+
+.org-sub-btn {
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    color: var(--text-muted);
+    padding: 6px 12px;
+    border-radius: 8px;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.org-sub-btn.active {
+    background: rgba(0, 245, 212, 0.14);
+    border-color: var(--neon-cyan);
+    color: var(--neon-cyan);
+    font-weight: 700;
+}
+
+.fleet-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 10px;
+}
+
+.fleet-item {
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    border-radius: 10px;
+    padding: 12px;
+}
+
+.fleet-status-active {
+    color: #00FF88;
+    background: rgba(0, 255, 136, 0.12);
+    border: 1px solid rgba(0, 255, 136, 0.3);
+    padding: 2px 7px;
+    border-radius: 6px;
+    font-size: 10px;
+    font-weight: 700;
+}
+
+.fleet-status-hangar {
+    color: #FFB703;
+    background: rgba(255, 183, 3, 0.12);
+    border: 1px solid rgba(255, 183, 3, 0.3);
+    padding: 2px 7px;
+    border-radius: 6px;
+    font-size: 10px;
+    font-weight: 700;
+}
+
+.fleet-status-airborne {
+    color: var(--neon-cyan);
+    background: rgba(0, 245, 212, 0.15);
+    border: 1px solid rgba(0, 245, 212, 0.4);
+    padding: 2px 7px;
+    border-radius: 6px;
+    font-size: 10px;
+    font-weight: 700;
+}
+
+.oauth-box {
+    background: rgba(0, 245, 212, 0.05);
+    border: 1px solid rgba(0, 245, 212, 0.25);
+    border-radius: 12px;
+    padding: 14px;
+    margin-bottom: 16px;
+}
+
+.oauth-desc {
+    font-size: 12px;
+    color: #ccc;
+    margin: 0 0 10px 0;
+    line-height: 1.4;
+}
+
+.oauth-login-btn {
+    background: linear-gradient(135deg, #00F5D4, #00BBF9) !important;
+    color: #05080f !important;
+    font-weight: 800 !important;
+}
+
+.oauth-status-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+}
+
+.oauth-connected-badge {
+    font-size: 12px;
+    color: #00FF88;
+    font-weight: 700;
+}
+
+.oauth-disconnect-btn {
+    background: rgba(255, 51, 102, 0.15);
+    border: 1px solid rgba(255, 51, 102, 0.4);
+    color: #FF3366;
+    padding: 4px 10px;
+    border-radius: 6px;
+    font-size: 11px;
+    cursor: pointer;
+}
