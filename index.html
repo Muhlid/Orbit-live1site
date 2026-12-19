@@ -31,7 +31,7 @@
 
         <div class="top-bar-actions">
             <input type="text" id="globalSearch" class="search-input" placeholder="Search Callsign, Pilot or VA..." oninput="handleSearch()">
-            <button class="icon-btn" onclick="manualRefreshData()" title="Force refresh data">
+            <button id="btn-smart-refresh" class="icon-btn refresh-locked" onclick="smartRefreshData()" title="Sync status">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
             </button>
             <button class="icon-btn" onclick="openProfilePanel()">
@@ -41,24 +41,34 @@
         </div>
     </header>
 
+    <div id="toast-banner" class="toast-banner hidden"></div>
+
     <div class="dashboard-layout">
-        <aside class="sidebar-widget">
-            <h3 class="widget-title">Live Trends</h3>
-            <select id="trendServer" class="glass-select-input" onchange="updateTrendingWidget()">
-                <option value="ALL">All Servers</option>
-                <option value="expert">Expert Server</option>
-                <option value="training">Training Server</option>
-                <option value="casual">Casual Server</option>
-            </select>
-            
-            <div class="trend-section">
-                <span class="trend-label">Top Aircraft</span>
-                <ul id="trend-aircraft" class="trend-list"><li><span class="muted">Loading...</span></li></ul>
+        <!-- COLLAPSIBLE MOBILE / STICKY DESKTOP SIDEBAR -->
+        <aside id="trends-sidebar" class="sidebar-widget">
+            <div class="widget-header-mobile" onclick="toggleMobileTrends()">
+                <h3 class="widget-title" style="margin:0; border:none; padding:0;">Live Trends</h3>
+                <span id="mobile-trends-summary" class="mobile-trends-summary">Tap to view</span>
+                <span id="mobile-trends-arrow" class="mobile-trends-arrow">&#9662;</span>
             </div>
-            
-            <div class="trend-section" style="margin-top: 18px;">
-                <span class="trend-label">Busiest Airports (DEP / ARR)</span>
-                <ul id="trend-airports" class="trend-list"><li><span class="muted">Scanning airport traffic...</span></li></ul>
+
+            <div id="trends-body" class="trends-body">
+                <select id="trendServer" class="glass-select-input" onchange="updateTrendingWidget()">
+                    <option value="ALL">All Servers</option>
+                    <option value="expert">Expert Server</option>
+                    <option value="training">Training Server</option>
+                    <option value="casual">Casual Server</option>
+                </select>
+                
+                <div class="trend-section">
+                    <span class="trend-label">Top Aircraft</span>
+                    <ul id="trend-aircraft" class="trend-list"><li><span class="muted">Loading...</span></li></ul>
+                </div>
+                
+                <div class="trend-section" style="margin-top: 18px;">
+                    <span class="trend-label">Busiest Airports (DEP / ARR)</span>
+                    <ul id="trend-airports" class="trend-list"><li><span class="muted">Scanning airport traffic...</span></li></ul>
+                </div>
             </div>
         </aside>
 
@@ -116,11 +126,12 @@
 
             <!-- LEADERBOARD TAB -->
             <div id="tab-leaderboard" class="tab-content">
-                <div class="table-container" style="max-width:850px; margin:0 auto; padding-top:20px;">
+                <div class="table-container" style="max-width:920px; margin:0 auto; padding-top:20px;">
                     <h2 style="text-align:center; color:var(--neon-cyan); margin:0 0 6px 0;">Top Virtual Organizations</h2>
-                    <p style="text-align:center; color:var(--text-muted); font-size:13px; margin:0 0 20px 0; padding:0 15px;">
-                        <strong>Formula:</strong> VO Score = (Active Flights × 2) + (Unique Pilots × 3)
+                    <p style="text-align:center; color:var(--text-muted); font-size:13px; margin:0 0 14px 0; padding:0 15px;">
+                        <strong>Formula:</strong> VO Score = (Active Flights × 2) + (Unique Pilots × 3) + (ATC Airport Ops × 5)
                     </p>
+                    <div id="vo-rivalry-banner" class="rivalry-banner hidden"></div>
                     <table class="data-table leaderboard-table">
                         <thead>
                             <tr>
@@ -128,6 +139,7 @@
                                 <th>Organization (VO)</th>
                                 <th>Active Flights</th>
                                 <th>Unique Pilots</th>
+                                <th>ATC Ops</th>
                                 <th>VO Score</th>
                             </tr>
                         </thead>
@@ -246,40 +258,35 @@
         </div>
     </div>
 
-    <!-- VA DETAIL SIDE PANEL -->
+    <!-- VA DETAIL SIDE PANEL (WITH EXPORTABLE VA STATUS CARD) -->
     <div id="va-side-panel" class="side-panel">
         <div class="panel-header">
-            <h2 id="va-panel-title" style="margin:0; color:var(--neon-cyan);">VA Details</h2>
+            <h2 style="margin:0; color:var(--neon-cyan);">VA Live Status</h2>
             <button class="panel-close-btn" onclick="closeSidePanels()" aria-label="Close">&#x2715;</button>
         </div>
         
-        <div style="margin-bottom:20px; font-size:13px; color:var(--text-muted);">
-            Virtual Organization Live Overview &amp; Statistics
-        </div>
-
-        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:20px;">
-            <div style="background:rgba(255,255,255,0.05); padding:12px; border-radius:8px;">
-                <span style="font-size:10px; color:var(--text-muted);">Active Flights</span><br>
-                <strong id="va-stat-flights" style="font-size:18px; color:var(--neon-cyan);">0</strong>
+        <div id="va-card-export" class="pilot-card-export" style="margin-top:0; background:linear-gradient(135deg, #0b132b, #1c2541);">
+            <div class="pc-header">
+                <div class="pc-callsign" id="va-panel-title" style="font-size:21px;">VA Name</div>
+                <div class="pc-va" id="va-rank-badge" style="color:var(--neon-cyan); font-weight:bold;">Rank #1</div>
             </div>
-            <div style="background:rgba(255,255,255,0.05); padding:12px; border-radius:8px;">
-                <span style="font-size:10px; color:var(--text-muted);">Unique Pilots</span><br>
-                <strong id="va-stat-pilots" style="font-size:18px; color:var(--neon-pink);">0</strong>
+            <div id="va-hub-badge" style="font-size:12px; color:#00FF00; font-weight:bold; margin-bottom:14px;"></div>
+
+            <div class="pc-stats-grid">
+                <div class="pc-stat"><span class="lbl">Active Flights</span><span id="va-stat-flights" style="color:var(--neon-cyan);">0</span></div>
+                <div class="pc-stat"><span class="lbl">Unique Pilots</span><span id="va-stat-pilots" style="color:var(--neon-pink);">0</span></div>
+                <div class="pc-stat"><span class="lbl">ATC Airport Ops</span><span id="va-stat-atc" style="color:#00FF00;">0</span></div>
+                <div class="pc-stat"><span class="lbl">Total VO Score</span><span id="va-stat-score" style="color:gold;">0 Pts</span></div>
+                <div class="pc-stat" style="grid-column: span 2;"><span class="lbl">Top Active Pilot</span><span id="va-top-pilot" style="font-size:13px;">-</span></div>
             </div>
+
+            <div class="pc-watermark">OrbitLive Virtual Airline Leaderboard</div>
         </div>
 
-        <div style="background:rgba(0,245,212,0.05); border:1px solid rgba(0,245,212,0.2); padding:12px; border-radius:8px; margin-bottom:20px;">
-            <span style="font-size:11px; color:var(--neon-cyan); font-weight:bold;">VO SCORE CALCULATION</span><br>
-            <span style="font-size:12px; color:#ccc;">Score = (Flights × 2) + (Pilots × 3)<br>Total Score: <strong id="va-stat-score" style="color:#fff;">0 Pts</strong></span>
-        </div>
+        <button class="glass-submit-btn" style="margin-bottom:18px;" onclick="downloadVACard()">Export VA Status Card (PNG)</button>
 
-        <div style="background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.08); padding:12px; border-radius:8px; margin-bottom:20px;">
-            <span style="font-size:10px; color:var(--text-muted); text-transform:uppercase;">Top Active Pilot (Most Flights)</span><br>
-            <strong id="va-top-pilot" style="font-size:14px; color:#00FF00;">-</strong>
-        </div>
-
-        <h3 style="color:var(--neon-cyan); border-bottom:1px solid rgba(0,245,212,0.3); padding-bottom:5px; margin-bottom:15px; font-size:16px;">Active Pilots in Air</h3>
-        <div id="va-pilots-list" style="max-height:300px; overflow-y:auto; display:flex; flex-direction:column; gap:8px;">
+        <h3 style="color:var(--neon-cyan); border-bottom:1px solid rgba(0,245,212,0.3); padding-bottom:5px; margin-bottom:12px; font-size:15px;">Active Pilots in Air</h3>
+        <div id="va-pilots-list" style="max-height:280px; overflow-y:auto; display:flex; flex-direction:column; gap:8px;">
             <div style="color:var(--text-muted); text-align:center;">Loading pilots...</div>
         </div>
     </div>
