@@ -772,6 +772,311 @@ function renderFlightsTable(serverFilter, searchTerm) {
     tbody.appendChild(fragment);
 }
 
+// =========================================================
+// CANLI MEYDAN OPERASYON PANOSU (GO-AROUND, ARR/DEP, INCIDENTS)
+// =========================================================
+const TELEMETRY_HISTORY_KEY = "orbitlive_telemetry_hist_v1";
+
+function recordFlightTelemetrySnapshot(flights) {
+    try {
+        const prevRaw = sessionStorage.getItem(TELEMETRY_HISTORY_KEY);
+        const prevMap = prevRaw ? JSON.parse(prevRaw) : {};
+        const nextMap = {};
+
+        flights.forEach(f => {
+            if (!f.flightId) return;
+            const prev = prevMap[f.flightId];
+            nextMap[f.flightId] = {
+                alt: Number(f.altitude || 0),
+                vs: Number(f.verticalSpeed || 0),
+                spd: Number(f.speed || 0),
+                prevAlt: prev ? prev.alt : Number(f.altitude || 0),
+                prevVs: prev ? prev.vs : Number(f.verticalSpeed || 0),
+                ts: Date.now()
+            };
+        });
+        sessionStorage.setItem(TELEMETRY_HISTORY_KEY, JSON.stringify(nextMap));
+        return nextMap;
+    } catch (e) {
+        return {};
+    }
+}
+
+function getAirportCenterCoords(icao, srv) {
+    const clean = (icao || "").toUpperCase();
+    if (AIRPORT_COORDS[clean]) return AIRPORT_COORDS[clean];
+    const atcWithCoords = atcData.find(a =>
+        (a.airportName || "").toUpperCase() === clean &&
+        (a.serverName || "").toLowerCase().includes(srv) &&
+        a.latitude != null && a.longitude != null
+    );
+    if (atcWithCoords) return [Number(atcWithCoords.latitude), Number(atcWithCoords.longitude)];
+    return null;
+}
+
+function getLastWaypointIcao(f) {
+    if (Array.isArray(f.waypoints) && f.waypoints.length > 0) {
+        const lastWp = f.waypoints[f.waypoints.length - 1];
+        const ident = typeof lastWp === "string" ? lastWp : (lastWp.name || lastWp.ident || "");
+        if (ident && ident.trim().length === 4) return ident.trim().toUpperCase();
+    }
+    return (f.destinationAirport || "").trim().toUpperCase();
+}
+
+function getFirstWaypointIcao(f) {
+    if (Array.isArray(f.waypoints) && f.waypoints.length > 0) {
+        const firstWp = f.waypoints[0];
+        const ident = typeof firstWp === "string" ? firstWp : (firstWp.name || firstWp.ident || "");
+        if (ident && ident.trim().length === 4) return ident.trim().toUpperCase();
+    }
+    return (f.originAirport || "").trim().toUpperCase();
+}
+
+function analyzeAirportOperations(icao, srv) {
+    const targetIcao = (icao || "").trim().toUpperCase();
+    const aptCoords = getAirportCenterCoords(targetIcao, srv);
+    const histMap = recordFlightTelemetrySnapshot(flightsData);
+
+    const srvFlights = flightsData.filter(f => (f.serverName || "").toLowerCase().includes(srv));
+
+    const goArounds = [];
+    const arrivals = [];
+    const departures = [];
+    const disruptions = [];
+    let groundQueueCount = 0;
+
+    srvFlights.forEach(f => {
+        const fLat = Number(f.latitude);
+        const fLon = Number(f.longitude);
+        const alt = Number(f.altitude || 0);
+        const spd = Number(f.speed || 0);
+        const vs = Number(f.verticalSpeed || 0);
+
+        const lastWp = getLastWaypointIcao(f);
+        const firstWp = getFirstWaypointIcao(f);
+
+        let distNm = null;
+        if (aptCoords && !isNaN(fLat) && !isNaN(fLon)) {
+            distNm = calculateDistanceNM(fLat, fLon, aptCoords[0], aptCoords[1]);
+        }
+
+        const isDestMatch = lastWp === targetIcao;
+        const isOrigMatch = firstWp === targetIcao;
+        const isNearAirport = distNm !== null && distNm <= 45;
+
+        if (!isDestMatch && !isOrigMatch && !isNearAirport) return;
+
+        const hist = histMap[f.flightId];
+        const climbedAfterLow = hist && hist.prevAlt > 150 && hist.prevAlt < 4200 && (alt - hist.prevAlt) >= 350 && vs > 450;
+        const suddenClimbNearFinal = distNm !== null && distNm <= 14 && alt > 400 && alt < 4500 && vs > 650 && !isOrigMatch;
+
+        // 1. PAS GECME (GO-AROUND) TESPITI
+        if ((isDestMatch || (distNm !== null && distNm <= 16)) && (climbedAfterLow || suddenClimbNearFinal)) {
+            goArounds.push({
+                flight: f,
+                distNm,
+                reason: `Climbing +${Math.round(vs)} fpm at ${Math.round(alt)} ft`
+            });
+            return;
+        }
+
+        // 2. YERDE PIST KUYRUGU / TAKSI
+        if (distNm !== null && distNm <= 3.5 && alt < 600 && spd < 38) {
+            groundQueueCount++;
+            return;
+        }
+
+        // 3. KALKISLAR (DEPARTURES)
+        if (isOrigMatch && alt >= 400 && alt < 18000 && vs > 350) {
+            departures.push({ flight: f, distNm });
+            return;
+        }
+
+        // 4. VARISLAR & AKSAKLIKLAR (ARRIVALS & DISRUPTIONS)
+        if (isDestMatch || (distNm !== null && distNm <= 35 && vs < -200 && alt < 16000)) {
+            if (distNm !== null && distNm <= 10 && alt < 4000 && spd > 215) {
+                disruptions.push({
+                    flight: f,
+                    tag: "HIGH SPEED FINAL",
+                    detail: `${Math.round(spd)} kts @ ${distNm} NM`
+                });
+            } else if (distNm !== null && distNm >= 8 && distNm <= 28 && alt >= 4500 && alt <= 12000 && Math.abs(vs) < 180 && spd >= 170 && spd <= 245) {
+                disruptions.push({
+                    flight: f,
+                    tag: "HOLDING / ORBIT",
+                    detail: `${Math.round(alt)} ft • ${distNm} NM`
+                });
+            }
+
+            arrivals.push({ flight: f, distNm, isExactWaypoint: isDestMatch });
+        }
+    });
+
+    if (groundQueueCount >= 3) {
+        disruptions.push({
+            flight: null,
+            tag: "TAXI / RUNWAY DELAY",
+            detail: `${groundQueueCount} aircraft waiting on ground`
+        });
+    }
+
+    arrivals.sort((a, b) => (a.distNm ?? 999) - (b.distNm ?? 999));
+    departures.sort((a, b) => (a.distNm ?? 999) - (b.distNm ?? 999));
+
+    return { goArounds, arrivals, departures, disruptions };
+}
+
+function openFlightById(flightId) {
+    const found = flightsData.find(f => f.flightId === flightId);
+    if (found) openPilotCard(found);
+}
+
+function renderAirportOpsHTML(icao, srv, uniqueKey) {
+    const ops = analyzeAirportOperations(icao, srv);
+
+    const goAroundHtml = ops.goArounds.length > 0
+        ? ops.goArounds.map(g => `
+            <div class="ops-alert-row go-around" onclick="openFlightById('${g.flight.flightId}')">
+                <div>
+                    <span class="ops-badge-danger">GO-AROUND</span>
+                    <strong style="color:#fff; margin-left:6px;">${g.flight.callsign}</strong>
+                    <span style="font-size:10px; color:#ddd;">(${g.flight.aircraftName || ""})</span>
+                </div>
+                <span style="font-size:10px; color:#ff9ebb;">${g.reason}</span>
+            </div>
+        `).join("")
+        : `<div class="ops-empty-line">No missed approaches reported</div>`;
+
+    const disruptionHtml = ops.disruptions.length > 0
+        ? ops.disruptions.map(d => `
+            <div class="ops-alert-row disruption" ${d.flight ? `onclick="openFlightById('${d.flight.flightId}')"` : ""}>
+                <div>
+                    <span class="ops-badge-warn">${d.tag}</span>
+                    ${d.flight ? `<strong style="color:#fff; margin-left:6px;">${d.flight.callsign}</strong>` : ""}
+                </div>
+                <span style="font-size:10px; color:#ffd166;">${d.detail}</span>
+            </div>
+        `).join("")
+        : `<div class="ops-empty-line">Normal traffic flow • No delays</div>`;
+
+    const arrHtml = ops.arrivals.length > 0
+        ? ops.arrivals.slice(0, 8).map(a => {
+            const etaMin = a.distNm != null && (a.flight.speed || 0) > 80
+                ? `~${Math.max(1, Math.round((a.distNm / a.flight.speed) * 60))}m`
+                : "";
+            return `
+                <div class="ops-traffic-row" onclick="openFlightById('${a.flight.flightId}')">
+                    <div>
+                        <strong style="color:var(--neon-cyan);">${a.flight.callsign}</strong>
+                        <span style="font-size:10px; color:var(--text-muted); margin-left:5px;">${a.flight.aircraftName || ""}</span>
+                        ${a.isExactWaypoint ? `<span class="ops-wpt-tag">WPT:${icao}</span>` : ""}
+                    </div>
+                    <div style="font-size:11px; color:#00ff88;">
+                        ${a.distNm != null ? `${a.distNm} NM` : `${Math.round(a.flight.altitude || 0)} ft`} ${etaMin}
+                    </div>
+                </div>
+            `;
+        }).join("")
+        : `<div class="ops-empty-line">No inbound arrivals detected</div>`;
+
+    const depHtml = ops.departures.length > 0
+        ? ops.departures.slice(0, 6).map(d => `
+            <div class="ops-traffic-row" onclick="openFlightById('${d.flight.flightId}')">
+                <div>
+                    <strong style="color:#fff;">${d.flight.callsign}</strong>
+                    <span style="font-size:10px; color:var(--text-muted); margin-left:5px;">${d.flight.aircraftName || ""}</span>
+                </div>
+                <div style="font-size:11px; color:var(--neon-cyan);">
+                    ${Math.round(d.flight.altitude || 0)} ft &uarr;
+                </div>
+            </div>
+        `).join("")
+        : `<div class="ops-empty-line">No recent departures</div>`;
+
+    return `
+        <div class="airport-ops-box">
+            <div class="ops-header-bar">
+                <span>LIVE TOWER OPS — ${icao}</span>
+                <span class="ops-live-pill">ARR ${ops.arrivals.length} • DEP ${ops.departures.length}</span>
+            </div>
+
+            <div class="ops-section">
+                <div class="ops-sec-title">MISSED APPROACHES (GO-AROUNDS)</div>
+                ${goAroundHtml}
+            </div>
+
+            <div class="ops-section">
+                <div class="ops-sec-title">DISRUPTIONS &amp; ADVISORIES</div>
+                ${disruptionHtml}
+            </div>
+
+            <div class="ops-split-grid">
+                <div class="ops-section">
+                    <div class="ops-sec-title">INBOUND ARRIVALS</div>
+                    ${arrHtml}
+                </div>
+                <div class="ops-section">
+                    <div class="ops-sec-title">DEPARTURES</div>
+                    ${depHtml}
+                </div>
+            </div>
+        </div>
+    `;
+}
+
+async function hydrateNearbyFlightPlansForAirport(icao, srv, uniqueKey) {
+    const aptCoords = getAirportCenterCoords(icao, srv);
+    if (!aptCoords) return;
+
+    const candidates = flightsData.filter(f => {
+        if (!(f.serverName || "").toLowerCase().includes(srv)) return false;
+        if (f._planFetched) return false;
+        const d = calculateDistanceNM(Number(f.latitude), Number(f.longitude), aptCoords[0], aptCoords[1]);
+        return !isNaN(d) && d <= 55;
+    }).slice(0, 10);
+
+    if (candidates.length === 0) return;
+
+    try {
+        const body = candidates.map(c => ({ sessionId: c.sessionId, flightId: c.flightId }));
+        const res = await fetch(`${API_URL}?action=batch_routes`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body)
+        });
+        if (!res.ok) return;
+        const updates = await res.json();
+        if (!Array.isArray(updates)) return;
+
+        const routeCache = getCache(CACHE_KEYS.ROUTES);
+        const savedRoutes = (routeCache && routeCache.data) ? routeCache.data : {};
+
+        updates.forEach(u => {
+            const target = flightsData.find(fl => fl.flightId === u.flightId);
+            if (target) {
+                if (u.origin && u.origin !== "N/A") target.originAirport = u.origin;
+                if (u.dest && u.dest !== "N/A") target.destinationAirport = u.dest;
+                target.waypoints = Array.isArray(u.waypoints) ? u.waypoints : [];
+                target.destCoords = u.destCoords || null;
+                target._planFetched = true;
+
+                savedRoutes[target.flightId] = {
+                    origin: target.originAirport || "N/A",
+                    dest: target.destinationAirport || "N/A",
+                    waypoints: target.waypoints,
+                    destCoords: target.destCoords
+                };
+            }
+        });
+
+        setCache(CACHE_KEYS.ROUTES, savedRoutes);
+        const opsContainer = document.getElementById(`ops-${uniqueKey}`);
+        if (opsContainer) {
+            opsContainer.innerHTML = renderAirportOpsHTML(icao, srv, uniqueKey);
+        }
+    } catch (e) {}
+}
+
 function renderAtcTables(searchTerm) {
     const typesMap = { 0: "GND", 1: "TWR", 2: "UNICOM", 3: "CLR", 4: "APP", 5: "DEP", 6: "CTR", 7: "ATIS" };
     const typeOrder = [7, 3, 0, 1, 5, 4];
@@ -806,19 +1111,24 @@ function renderAtcTables(searchTerm) {
 
         const aptKeys = Object.keys(airports).sort();
         if (aptKeys.length > 0) {
-            html += `<div class="atc-group-title" style="margin-top:16px;">Local Airports</div>`;
+            html += `<div class="atc-group-title" style="margin-top:16px;">Local Airports (Tap for Tower Ops &amp; Go-Arounds)</div>`;
             aptKeys.forEach(apt => {
                 const sId = airports[apt][0].sessionId;
                 const uniqueKey = `${srv}-${apt.replace(/[^a-zA-Z0-9]/g, "")}`;
+                const opsPreview = analyzeAirportOperations(apt, srv);
+                const alertPill = opsPreview.goArounds.length > 0
+                    ? `<span class="ops-badge-danger" style="margin-left:6px;">${opsPreview.goArounds.length} GO-AROUND</span>`
+                    : (opsPreview.arrivals.length > 0 ? `<span class="ops-wpt-tag">${opsPreview.arrivals.length} ARR</span>` : "");
 
                 html += `
                     <div class="atc-airport-card">
-                        <div class="atc-airport-header" onclick="toggleAtcAccordion('${uniqueKey}')">
-                            <span>${apt} &#9662;</span> 
+                        <div class="atc-airport-header" onclick="toggleAtcAccordion('${uniqueKey}', '${apt}', '${srv}')">
+                            <span>${apt} ${alertPill} &#9662;</span> 
                             <span style="font-size:11px; color:var(--text-muted); font-weight:normal;">${airports[apt].length} Freq</span>
                         </div>
                         <div id="acc-${uniqueKey}" class="atc-facilities" style="display:none;">
-                            <div style="margin-bottom:8px;">
+                            <div id="ops-${uniqueKey}">${renderAirportOpsHTML(apt, srv, uniqueKey)}</div>
+                            <div style="margin:8px 0;">
                                 <button id="btn-atis-${uniqueKey}" class="glass-submit-btn" style="padding:7px 12px; font-size:11px; width:100%; background:rgba(0,245,212,0.1); color:var(--neon-cyan); border:1px solid rgba(0,245,212,0.3);" onclick="loadAtisMetar('${sId}', '${apt}', '${uniqueKey}')">Fetch ATIS &amp; Real METAR</button>
                                 <div id="info-${uniqueKey}" style="margin-top:8px; font-size:11px; color:#ccc; background:rgba(0,0,0,0.5); padding:10px; border-radius:6px; display:none; line-height:1.5;"></div>
                             </div>
@@ -839,10 +1149,14 @@ function renderAtcTables(searchTerm) {
     if (trnContainer) trnContainer.innerHTML = buildHtml("training");
 }
 
-function toggleAtcAccordion(uniqueKey) {
+function toggleAtcAccordion(uniqueKey, icao, srv) {
     const el = document.getElementById(`acc-${uniqueKey}`);
     if (!el) return;
-    el.style.display = (el.style.display === "none") ? "flex" : "none";
+    const opening = el.style.display === "none";
+    el.style.display = opening ? "flex" : "none";
+    if (opening && icao && srv) {
+        hydrateNearbyFlightPlansForAirport(icao, srv, uniqueKey);
+    }
 }
 
 async function fetchRealMetar(icao) {
