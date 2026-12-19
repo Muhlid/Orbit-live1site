@@ -260,6 +260,41 @@ body, html { margin: 0; padding: 0; min-height: 100vh; background-color: var(--b
     gap: 8px;
 }
 
+.planner-actions-row {
+    display: flex;
+    gap: 10px;
+    margin-top: 16px;
+    flex-wrap: wrap;
+}
+.btn-approve-sb {
+    flex: 1;
+    min-width: 180px;
+    background: var(--neon-cyan);
+    color: #000;
+    border: none;
+    padding: 12px 16px;
+    border-radius: 8px;
+    font-weight: 800;
+    font-size: 13px;
+    cursor: pointer;
+    transition: 0.2s;
+}
+.btn-approve-sb:hover { filter: brightness(1.1); box-shadow: 0 0 14px rgba(0,245,212,0.4); }
+.btn-change-route {
+    flex: 1;
+    min-width: 140px;
+    background: rgba(255,255,255,0.08);
+    color: #fff;
+    border: 1px solid rgba(255,255,255,0.2);
+    padding: 12px 16px;
+    border-radius: 8px;
+    font-weight: bold;
+    font-size: 13px;
+    cursor: pointer;
+    transition: 0.2s;
+}
+.btn-change-route:hover { background: rgba(255,255,255,0.16); }
+
 /* PILOT CARD & BUTTONS */
 .pilot-card-export { 
     background: linear-gradient(135deg, #0f0c29, #302b63); 
@@ -382,23 +417,23 @@ body, html { margin: 0; padding: 0; min-height: 100vh; background-color: var(--b
 .wp-item { border-bottom: 1px solid rgba(255,255,255,0.06); padding: 5px 0; font-size: 12px; color: #ccc; }
 .wp-item:last-child { border-bottom: none; }
 
-/* FLIGHT RADAR MAP MODAL */
+/* FLIGHT RADAR MAP MODAL & LEAFLET OVERRIDES */
 .map-modal {
     position: fixed;
     top: 50%;
     left: 50%;
     transform: translate(-50%, -50%);
-    width: 85%;
-    max-width: 1050px;
-    height: 75%;
-    background: #11161f;
+    width: 88%;
+    max-width: 1100px;
+    height: 78%;
+    background: #0d1117;
     z-index: 5000;
     border: 2px solid var(--neon-cyan);
     border-radius: 12px;
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    box-shadow: 0 20px 60px rgba(0,0,0,0.85);
+    box-shadow: 0 20px 60px rgba(0,0,0,0.9);
 }
 .map-modal-header {
     background: var(--neon-cyan);
@@ -423,7 +458,39 @@ body, html { margin: 0; padding: 0; min-height: 100vh; background-color: var(--b
 .map-close-btn:hover { background: var(--neon-pink); }
 .map-canvas { flex: 1; width: 100%; height: 100%; background: #0b0e14; }
 
-/* RESPONSIVE ADJUSTMENTS (TABLET & MOBILE) */
+.plane-marker-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    pointer-events: auto;
+}
+.plane-callsign-tag {
+    margin-top: 2px;
+    background: rgba(11, 14, 20, 0.88);
+    color: var(--neon-cyan);
+    border: 1px solid rgba(0, 245, 212, 0.5);
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 10px;
+    font-weight: 800;
+    white-space: nowrap;
+    letter-spacing: 0.4px;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.7);
+}
+
+.leaflet-popup-content-wrapper, .leaflet-popup-tip {
+    background: rgba(15, 20, 28, 0.96) !important;
+    color: #fff !important;
+    border: 1px solid rgba(0, 245, 212, 0.35);
+    border-radius: 10px !important;
+    box-shadow: 0 8px 25px rgba(0,0,0,0.8) !important;
+}
+.leaflet-popup-content { margin: 12px 14px !important; font-size: 12px; line-height: 1.5; }
+.leaflet-container a.leaflet-popup-close-button { color: #aaa !important; }
+.leaflet-container a.leaflet-popup-close-button:hover { color: var(--neon-pink) !important; }
+
+/* RESPONSIVE ADJUSTMENTS */
 @media (max-width: 899px) {
     #top-bar { padding: 12px 15px; gap: 10px; }
     .nav-tabs { order: 3; width: 100%; flex: none; padding-top: 4px; }
@@ -437,6 +504,6 @@ body, html { margin: 0; padding: 0; min-height: 100vh; background-color: var(--b
     .top-bar-left { width: 100%; justify-content: space-between; }
     .top-bar-actions { width: 100%; }
     .search-input { flex: 1; width: auto; }
-    .map-modal { width: 95%; height: 78%; }
+    .map-modal { width: 95%; height: 80%; }
     .planner-box { padding: 20px 15px; }
 }
