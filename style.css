@@ -39,18 +39,22 @@ body.theme-aurora {
     --neon-pink: #80ffdb;
 }
 
-* {
+*, *::before, *::after {
     box-sizing: border-box;
     margin: 0;
     padding: 0;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
 }
 
+html, body {
+    max-width: 100%;
+    overflow-x: hidden;
+}
+
 body {
     background: radial-gradient(circle at top right, #121c33 0%, #070a11 55%, #05070c 100%);
     color: var(--text-main);
     min-height: 100vh;
-    overflow-x: hidden;
 }
 
 .hidden {
@@ -81,6 +85,8 @@ body {
     z-index: 9999;
     backdrop-filter: blur(12px);
     box-shadow: 0 8px 25px rgba(0, 0, 0, 0.55);
+    max-width: 92vw;
+    text-align: center;
 }
 
 /* HEADER */
@@ -92,12 +98,14 @@ body {
     backdrop-filter: blur(16px);
     border-bottom: 1px solid var(--glass-border);
     padding: 14px 18px;
+    width: 100%;
 }
 
 .header-top {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 8px;
     margin-bottom: 12px;
 }
 
@@ -123,6 +131,7 @@ body {
     font-size: 12px;
     font-weight: 700;
     color: var(--neon-cyan);
+    white-space: nowrap;
 }
 
 .pulse-dot {
@@ -131,6 +140,7 @@ body {
     border-radius: 50%;
     background: #00ff88;
     box-shadow: 0 0 8px #00ff88;
+    flex-shrink: 0;
 }
 
 .cache-timer-text {
@@ -147,6 +157,7 @@ body {
 
 .search-box {
     flex: 1;
+    min-width: 0;
 }
 
 .search-box input {
@@ -175,6 +186,7 @@ body {
     align-items: center;
     justify-content: center;
     transition: 0.2s;
+    flex-shrink: 0;
 }
 
 .icon-btn:hover {
@@ -195,6 +207,7 @@ body {
     font-weight: 600;
     cursor: pointer;
     white-space: nowrap;
+    flex-shrink: 0;
 }
 
 .profile-btn:hover {
@@ -206,6 +219,7 @@ body {
     display: flex;
     gap: 7px;
     overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
     padding-bottom: 2px;
     scrollbar-width: none;
 }
@@ -224,6 +238,7 @@ body {
     font-weight: 600;
     cursor: pointer;
     white-space: nowrap;
+    flex-shrink: 0;
     transition: 0.2s;
 }
 
@@ -263,6 +278,7 @@ body {
     cursor: pointer;
     transition: all 0.18s ease;
     white-space: nowrap;
+    flex-shrink: 0;
 }
 
 .filter-chip:hover {
@@ -279,17 +295,22 @@ body {
 
 /* MAIN LAYOUT */
 .main-container {
+    width: 100%;
     max-width: 1440px;
     margin: 0 auto;
     padding: 16px;
     display: grid;
-    grid-template-columns: 280px 1fr;
+    grid-template-columns: 280px minmax(0, 1fr);
     gap: 16px;
+}
+
+.main-container > * {
+    min-width: 0;
 }
 
 @media (max-width: 900px) {
     .main-container {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
     }
     .mobile-hidden-tab {
         display: none;
@@ -302,6 +323,7 @@ body {
     border-radius: 16px;
     backdrop-filter: blur(14px);
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+    min-width: 0;
 }
 
 /* TRENDS SIDEBAR */
@@ -314,6 +336,7 @@ body {
     justify-content: space-between;
     align-items: center;
     cursor: pointer;
+    gap: 8px;
 }
 
 .trends-mobile-header h3 {
@@ -374,6 +397,7 @@ body {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 8px;
     padding: 7px 0;
     border-bottom: 1px solid rgba(255, 255, 255, 0.05);
     font-size: 12px;
@@ -388,6 +412,7 @@ body {
 .apt-stats {
     display: flex;
     gap: 5px;
+    flex-shrink: 0;
 }
 
 .dep-tag {
@@ -411,6 +436,8 @@ body {
 /* TABLES */
 .tab-content {
     display: none;
+    min-width: 0;
+    width: 100%;
 }
 
 .tab-content.active {
@@ -418,7 +445,9 @@ body {
 }
 
 .table-wrapper {
+    width: 100%;
     overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
 }
 
 table {
@@ -457,6 +486,7 @@ tbody tr:hover {
     text-align: center;
     padding: 28px;
     color: var(--text-muted);
+    white-space: normal;
 }
 
 /* ATC DIRECTORY */
@@ -468,6 +498,7 @@ tbody tr:hover {
 
 .atc-panel {
     padding: 18px;
+    min-width: 0;
 }
 
 .atc-panel h3 {
@@ -490,12 +521,15 @@ tbody tr:hover {
     border-radius: 10px;
     padding: 10px 12px;
     margin-bottom: 8px;
+    width: 100%;
+    overflow: hidden;
 }
 
 .atc-item, .atc-airport-header, .atc-fac-row {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 8px;
 }
 
 .atc-airport-header {
@@ -519,11 +553,13 @@ tbody tr:hover {
     border-radius: 5px;
     background: rgba(255, 255, 255, 0.09);
     color: var(--neon-cyan);
+    flex-shrink: 0;
 }
 
 /* LEADERBOARD & PLANNER */
 .leaderboard-panel, .planner-panel, .orgs-panel {
     padding: 20px;
+    min-width: 0;
 }
 
 .subtitle {
@@ -686,7 +722,7 @@ tbody tr:hover {
 .side-panel {
     position: fixed;
     top: 0;
-    right: -460px;
+    right: -100%;
     width: 100%;
     max-width: 430px;
     height: 100vh;
@@ -739,6 +775,7 @@ tbody tr:hover {
     justify-content: space-between;
     align-items: center;
     gap: 8px;
+    flex-wrap: wrap;
 }
 
 .pc-header h1 {
@@ -776,6 +813,7 @@ tbody tr:hover {
     display: flex;
     flex-direction: column;
     gap: 3px;
+    min-width: 0;
 }
 
 .pc-box.full {
@@ -790,6 +828,7 @@ tbody tr:hover {
 .pc-box strong, .prof-stat strong, .stat-item strong {
     font-size: 13px;
     color: #ffffff;
+    word-break: break-word;
 }
 
 .pc-route {
@@ -866,6 +905,7 @@ tbody tr:hover {
     border: 1px solid var(--glass-border);
     border-radius: 12px;
     overflow: hidden;
+    width: 100%;
 }
 
 .map-modal-header {
@@ -1074,12 +1114,15 @@ tbody tr:hover {
     border-radius: 10px;
     padding: 11px;
     margin-bottom: 6px;
+    width: 100%;
 }
 
 .ops-header-bar {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
     font-size: 11px;
     font-weight: 800;
     color: var(--neon-cyan);
@@ -1177,93 +1220,88 @@ tbody tr:hover {
     color: var(--text-muted);
     padding: 3px 2px;
 }
+
 /* =========================================================
-   MOBILE RESPONSIVE PATCH (ORBIT LIVE)
+   MOBILE BREAKPOINT (<= 768px)
    ========================================================= */
-html, body {
-    max-width: 100%;
-    overflow-x: hidden;
-}
-
-*, *::before, *::after {
-    box-sizing: border-box;
-}
-
 @media (max-width: 768px) {
-    /* 1. Ana Kapsayıcı ve Üst Bar */
-    .app-container, .main-layout, .content-wrapper {
-        width: 100% !important;
-        max-width: 100vw !important;
-        padding-left: 10px !important;
-        padding-right: 10px !important;
-        overflow-x: hidden;
+    .glass-header {
+        padding: 10px 12px;
     }
 
-    header, .top-bar, .navbar {
-        flex-wrap: wrap !important;
-        gap: 8px !important;
-        padding: 10px !important;
+    .header-top {
+        flex-wrap: wrap;
+        margin-bottom: 8px;
     }
 
-    /* 2. Sekmeler ve Filtre Çipleri (Yatay Kaydırılabilir Yapı) */
-    .tabs-nav, .tab-bar, #flight-filter-chips {
-        display: flex !important;
-        flex-wrap: nowrap !important;
-        overflow-x: auto !important;
+    .logo-area h1 {
+        font-size: 18px;
+    }
+
+    .live-status-pill {
+        font-size: 11px;
+        padding: 4px 9px;
+    }
+
+    .header-controls {
+        flex-wrap: wrap;
+        margin-bottom: 8px;
+    }
+
+    .search-box {
+        flex: 1 1 100%;
+        order: 1;
+    }
+
+    .header-controls .icon-btn,
+    .header-controls .profile-btn {
+        order: 2;
+        flex: 1;
+        justify-content: center;
+    }
+
+    .main-container {
+        padding: 10px;
+        gap: 12px;
+    }
+
+    /* Filter chips yatay kaydırılabilir tek satır */
+    .filter-chips-bar {
+        flex-wrap: nowrap;
+        overflow-x: auto;
         -webkit-overflow-scrolling: touch;
-        gap: 6px !important;
-        padding-bottom: 6px;
+        padding-bottom: 4px;
         scrollbar-width: none;
     }
 
-    .tabs-nav::-webkit-scrollbar,
-    #flight-filter-chips::-webkit-scrollbar {
+    .filter-chips-bar::-webkit-scrollbar {
         display: none;
     }
 
-    .tab-btn, .filter-chip {
-        flex: 0 0 auto !important;
-        white-space: nowrap !important;
-        font-size: 12px !important;
-        padding: 6px 10px !important;
+    /* Tablolar */
+    th {
+        padding: 10px 9px;
+        font-size: 10px;
     }
 
-    /* 3. Uçuş ve VA Tabloları (Taşma Önleyici) */
-    .table-container, .table-wrapper {
-        width: 100% !important;
-        overflow-x: auto !important;
-        -webkit-overflow-scrolling: touch;
-        display: block !important;
+    td {
+        padding: 10px 9px;
+        font-size: 12px;
     }
 
-    table {
-        min-width: 580px;
-        font-size: 12px !important;
+    /* ATC Kartları ve Tower Ops */
+    .atc-grid {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 12px;
     }
 
-    th, td {
-        padding: 8px 6px !important;
-        white-space: nowrap;
-    }
-
-    /* 4. ATC Havalimanı Kartları ve Tower Ops Sıkışma Düzeltmesi */
-    .atc-grid, .atc-columns {
-        display: flex !important;
-        flex-direction: column !important;
-        gap: 14px !important;
-    }
-
-    .atc-airport-card, .atc-item {
-        width: 100% !important;
-        max-width: 100% !important;
-        overflow: hidden;
+    .atc-panel {
+        padding: 12px;
     }
 
     .atc-airport-header {
-        flex-wrap: wrap !important;
-        gap: 6px !important;
-        padding: 10px !important;
-        font-size: 13px !important;
+        flex-wrap: wrap;
+        font-size: 13px;
     }
 
     .atc-airport-header > span:first-child {
@@ -1271,96 +1309,50 @@ html, body {
         flex-wrap: wrap;
         align-items: center;
         gap: 4px;
-        word-break: break-word;
-    }
-
-    .atc-facilities {
-        flex-direction: column !important;
-        padding: 8px !important;
-        gap: 8px !important;
     }
 
     .atc-fac-row {
-        flex-wrap: wrap !important;
-        justify-content: space-between !important;
-        gap: 6px !important;
-        font-size: 12px !important;
-    }
-
-    /* Tower Ops İç İçe Kutular */
-    .airport-ops-box {
-        padding: 8px !important;
-        width: 100% !important;
-    }
-
-    .ops-header-bar {
-        flex-wrap: wrap !important;
-        gap: 4px !important;
-        font-size: 11px !important;
+        flex-wrap: wrap;
+        font-size: 12px;
     }
 
     .ops-split-grid {
-        display: grid !important;
-        grid-template-columns: 1fr !important;
-        gap: 8px !important;
+        grid-template-columns: 1fr;
     }
 
     .ops-alert-row, .ops-traffic-row {
-        flex-direction: column !important;
-        align-items: flex-start !important;
-        gap: 4px !important;
-        padding: 8px !important;
+        flex-direction: column;
+        align-items: flex-start;
     }
 
-    /* 5. Live Organizations & Filo Kartları */
+    /* Paneller, Kartlar ve Planlayıcı */
+    .leaderboard-panel, .planner-panel, .orgs-panel {
+        padding: 14px;
+    }
+
+    .org-card {
+        padding: 12px;
+    }
+
     .org-card-top {
-        flex-direction: column !important;
-        align-items: flex-start !important;
-        gap: 8px !important;
-    }
-
-    .org-sub-tabs {
-        display: flex !important;
-        flex-wrap: wrap !important;
-        gap: 6px !important;
+        flex-direction: column;
+        align-items: flex-start;
     }
 
     .fleet-grid {
-        grid-template-columns: 1fr !important;
-        gap: 8px !important;
+        grid-template-columns: 1fr;
     }
 
-    /* 6. AI Dispatch & SimBrief Butonları */
     .planner-actions-row {
-        display: flex !important;
-        flex-direction: column !important;
-        gap: 8px !important;
+        flex-direction: column;
     }
 
     .planner-actions-row button {
-        width: 100% !important;
+        width: 100%;
     }
 
-    /* 7. Pilot & VA Yan Panelleri (Side Panels) ve Harita */
     .side-panel {
-        width: 100% !important;
-        max-width: 100vw !important;
-        right: -100% !important;
-        padding: 14px !important;
-    }
-
-    .side-panel.active {
-        right: 0 !important;
-    }
-
-    #flight-map-container {
-        width: 96vw !important;
-        left: 2vw !important;
-        right: 2vw !important;
-        height: 75vh !important;
-    }
-
-    #flight-map {
-        height: calc(75vh - 50px) !important;
+        max-width: 100%;
+        padding: 14px;
     }
 }
